@@ -1,13 +1,13 @@
 # Design
 
-This document describes how `wp undo` records and reverts database changes, and why it works this way. It is written before the code. Where an assumption has not been verified yet, it is marked **[verify]** and listed again under [Open questions](#open-questions).
+This document describes how `wp undo` records and reverts database changes, and why it works this way. It is written before the code. Where an assumption has not been verified yet, it is marked **[verify]** and listed again under [Open questions](#open-questions). The assumptions that matter for 1.0.0 were checked with experiments against MySQL 8.0.37 and MariaDB 10.6.28, WordPress 7.1 and WP-CLI 2.12; their results are described in the sections they affect.
 
 ## Scope of 1.0.0
 
 This document describes the full design, so that 1.0.0 does not block later steps. The first release implements only part of it; [roadmap.md](roadmap.md) decides what is in a release. For 1.0.0:
 
 - Single sites only. The journal schema already has `blog_id` so multisite can follow without a migration.
-- Statements handled: single-table `UPDATE` and `DELETE`, single-row `INSERT`, single-row `INSERT ... ON DUPLICATE KEY UPDATE`. Every other class in the table below marks the entry partial, including `REPLACE`, multi-row inserts and transaction control.
+- Statements handled: single-table `UPDATE` and `DELETE` without `LIMIT`, single-row `INSERT`, single-row `INSERT ... ON DUPLICATE KEY UPDATE`. Every other class in the table below marks the entry partial, including `UPDATE` or `DELETE` with `LIMIT`, `REPLACE`, multi-row inserts and transaction control.
 - Any conflict stops the undo (`abort`). The `skip` and `overwrite` modes described below come later.
 - Partial entries are never restored.
 - No filters; transients are excluded with a fixed rule. Retention and size limit are fixed.
@@ -32,15 +32,17 @@ This document describes the full design, so that 1.0.0 does not block later step
 ```
 wp <command>
    │
-   ├─ command starts ──────────► Recorder::start()     open entry
+   ├─ package file loads ──────► Recorder::register()  shutdown closer, idle until recording
+   │
+   ├─ WordPress loaded ────────► Recorder::start()     after_wp_load: enabled? add filter
    │
    ├─ $wpdb->query( $sql )
    │     └─ 'query' filter ───► Recorder::observe()    classify, read before-image
    │     └─ MySQL runs the statement
    │
-   ├─ next query / command ends ► Recorder::settle()   inserted IDs, rows affected
+   ├─ next query / shutdown ──► Recorder::settle()     inserted IDs, rows affected check
    │
-   └─ command ends ────────────► Recorder::finish()    read after-images, close entry
+   └─ shutdown ────────────────► Recorder::finish()    read after-images, close entry
 
 wp undo revert <id>
    ├─ load entry, check status
@@ -66,11 +68,49 @@ This is an established place for exactly this job, not a trick:
 
 ### When
 
-Recording starts in WP-CLI's `before_run_command` hook. For every command that loads WordPress, `Runner::start()` calls `load_wordpress()` before `run_command()`, so at that point `$wpdb` exists and queries made while WordPress loaded (plugins writing options on `init`, for example) are already behind us. Commands declared with `@when before_wp_load`, such as `wp db query`, reach `before_run_command` without WordPress; the package sees no `$wpdb` and records nothing.
+#### Start
 
-The entry is closed in a shutdown function registered when recording starts, not in an `after_invoke` hook: WP-CLI only offers `after_invoke:<command name>`, there is no generic variant, and a command that ends with `WP_CLI::error()` or `WP_CLI::halt()` exits without reaching it. A shutdown function runs in every case, so a command that failed halfway still leaves an entry for the part it did.
+Recording starts in WP-CLI's `after_wp_load` hook, which `Runner::load_wordpress()` fires once WordPress has loaded, after `init` and `wp_loaded`. At that point `$wpdb` exists, and queries made while WordPress loaded (plugins writing options on `init`, for example) are behind us and not recorded.
 
-`WP_CLI::runcommand()` with `launch => false` runs another command inside the current process and fires `before_run_command` again. A depth counter keeps nested commands inside the outer entry.
+`after_wp_load` is used instead of `before_run_command` because of `wp eval` and `wp eval-file`. They are declared `@when before_wp_load` and load WordPress inside the command. For them, `before_run_command` fires before `$wpdb` exists, so a recorder that starts there records nothing, while `after_wp_load` fires afterwards and before the code they run. For every other command that loads WordPress, `after_wp_load` fires before `before_run_command`, so nothing is lost by the change. Commands that never load WordPress, such as `wp db query`, never reach `after_wp_load` and are not recorded.
+
+#### One recording per process
+
+`WP_CLI::runcommand()` with `launch => false` runs another command inside the current process. It fires `before_run_command` again, but there is no generic hook after it, so a depth counter could never count down. A single flag is used instead: once recording has started, nothing starts it again, and nested commands stay in the outer entry. With `launch => true` the nested command is a new process and gets an entry of its own.
+
+#### The entry while the command runs
+
+The entry row is created with status `recording` as soon as the command has something to record: its first row, or its first reason to be partial. A command that only reads, or whose only writes are excluded (see [Excluded writes](#excluded-writes)), creates no entry.
+
+Before-images are written to the journal in batches of up to 500 rows while the command runs, not held until the end. Memory stays bounded for large commands, and an entry whose process dies still holds what was recorded until then.
+
+Journal writes share the connection with the command. While a transaction that the command opened is still open, they wait; otherwise a `ROLLBACK` by the command would remove them as well.
+
+#### Close
+
+The entry is closed in a shutdown function, not in an `after_invoke` hook: WP-CLI only offers `after_invoke:<command name>`, there is no generic variant, and a command that ends with `WP_CLI::error()` or `WP_CLI::halt()` exits without reaching it.
+
+A shutdown function registered when recording starts runs and can still use `$wpdb` after a normal end, `WP_CLI::error()` (exit code 1), `exit(0)`, `exit(3)`, `WP_CLI::halt(4)`, `wp_die()`, an unknown subcommand and a nested `runcommand()`. It does not run after a PHP fatal error: an undefined function, an uncaught exception, memory exhaustion. WordPress registers its fatal error handler earlier, while it loads; that handler ends in `wp_die()`, WP-CLI turns that into `WP_CLI::error()`, which calls `exit`, and `exit` inside a shutdown function stops every shutdown function after it.
+
+So the closer is registered when the package file loads, before WordPress, and defers itself:
+
+- On shutdown, it checks `error_get_last()`. After a fatal error it closes the entry at once, before the WordPress handler runs. WordPress's `shutdown` action does not run in that case either, so nothing is missed.
+- Otherwise it registers itself again, which puts it at the end of the queue, after WordPress's `shutdown` action. Writes made in that action are recorded; WordPress 6.9 and newer runs `_wp_cron()` there.
+- After memory exhaustion it raises `memory_limit` by a fixed margin to finish its work, and sets the original value back before it returns. Without the reset, the exit code changed from 255 to 1.
+- If the command left a transaction open (a `START TRANSACTION`, `BEGIN` or `SET autocommit = 0` without a matching `COMMIT` or `ROLLBACK`), the closer sends `ROLLBACK` and drops the rows recorded since the transaction started, then writes to the journal. Without this, the journal write becomes part of the open transaction and is rolled back with it when the connection closes. For the user's data the outcome is the same as without the package: MySQL rolls back an open transaction when the connection closes.
+- It never calls `exit`, so it neither stops other shutdown functions nor changes the exit code. In every case tested, the exit code was the same with and without the package.
+
+When recording is off, the closer returns at once.
+
+#### When the closer does not run
+
+The entry then keeps status `recording` and is never restored (see [Order of checks](#order-of-checks)). Writes the command made before it stopped stay committed. This happens when:
+
+- the process receives a signal: `SIGINT` (Ctrl+C), `SIGTERM`, `SIGHUP` or `SIGKILL`. No shutdown function runs. Handlers through `pcntl` could cover `SIGINT` and `SIGTERM`, but they would change how Ctrl+C behaves for every command, so 1.0.0 does not install them.
+- a shutdown function that runs between the closer's first and second turn calls `exit`.
+- memory runs out again inside the closer, beyond the margin.
+
+Such an entry keeps status `recording` for good. The package does not guess whether its process is still alive: a process id says nothing on another machine, and a long search-replace can run for hours. `wp undo list` shows it as `recording`, `wp undo revert` refuses it with exit code 3, and `wp undo prune` can delete it.
 
 ### Whether
 
@@ -78,7 +118,7 @@ Recording is opt-in per site and then always on:
 
 - `wp undo enable` stores the option `undo_command_enabled` in the site's database. On multisite it is a network option, because the journal is shared by the network. Storing it in the database, not in a file on one machine, means every person, script and agent that runs WP-CLI against the site is recorded, as long as the package is installed where they run it.
 - `WP_CLI_UNDO=0` in the environment, or in the `env` section of a `wp-cli.yml` (read from the runner's extra config, as WP-CLI does for `WP_CLI_AUTOCORRECT`), skips one invocation or one project.
-- Without `enable`, the package registers no filter at all, so it costs nothing.
+- Without `enable`, the package registers no filter at all. The only work left is the idle shutdown closer.
 
 Queries that do not go through `$wpdb` are invisible: `wp db query` and `wp db import` run the `mysql` binary, and a plugin that opens its own `mysqli` connection bypasses `$wpdb` too. The first case is handled by printing a notice (see [Commands that bypass `$wpdb`](#commands-that-bypass-wpdb)). The second cannot be detected and is documented.
 
@@ -94,10 +134,14 @@ The filter receives SQL as a string. A full SQL parser is not needed and would b
 | Insert | `INSERT INTO wp_posts (...) VALUES (...)` | Primary keys recorded after it ran |
 | Upsert | `INSERT ... ON DUPLICATE KEY UPDATE`, `REPLACE INTO` | Before-image by unique key values |
 | Schema | `CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME` | Not undoable, entry becomes partial |
-| Transaction control | `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` | See [Transactions inside a command](#transactions-inside-a-command) |
+| Transaction control | `START TRANSACTION`, `BEGIN`, `SET autocommit = 0`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` | See [Transactions inside a command](#transactions-inside-a-command) |
 | Anything else | Multi-table `UPDATE ... JOIN`, `DELETE t1, t2 FROM ...`, `INSERT ... SELECT`, `LOAD DATA` | Not undoable, entry becomes partial |
 
 Classification works on a normalised copy of the statement: leading comments and whitespace removed, string literals and quoted identifiers masked so that a `WHERE` inside a string is never mistaken for a keyword. The masking step is the one piece of SQL handling that has to be exactly right, so it gets the largest test set (see [testing.md](testing.md)).
+
+Masking is a scanner that walks the string with `strcspn()` from one quote character to the next, not a regular expression. The obvious masking regex returned `NULL` on a 1 MB `UPDATE` (JIT stack or recursion limit), and an unrolled possessive pattern failed at 16 MB (backtrack limit). The scanner handled 16 MB in 138 ms. Statements of that size are real: a search-replace in SQL mode or a large serialized option.
+
+Wherever a `preg_*` function is still used on a statement, a `NULL` or `false` result marks the entry partial with the reason `parse_failure`. It never makes the statement count as a read.
 
 An unknown statement is never ignored. When in doubt, the entry becomes partial.
 
@@ -112,10 +156,36 @@ UPDATE wp_posts SET post_content = REPLACE(post_content, 'a', 'b') WHERE post_co
 SELECT ID, post_content FROM wp_posts WHERE post_content LIKE '%a%'
 ```
 
-- `ORDER BY` and `LIMIT` are copied as they are, so `DELETE ... LIMIT 1` reads the same one row. **[verify]** that MySQL picks the same row without `ORDER BY`; if not, such statements are treated as partial.
 - For an update, only the primary key and the columns in the `SET` list are stored. For a delete, the whole row is stored.
 - A row that the command already touched keeps its first before-image. Later writes to the same row in the same command do not replace it, because the undo has to go back to the state before the command, not before the last statement.
 - Reading the before-image runs inside the `query` filter, so it would trigger the filter again. A re-entrancy guard skips the package's own queries.
+- `ORDER BY` without `LIMIT` does not change which rows are written and is left out of the before-image query.
+
+#### `LIMIT`
+
+In 1.0.0, an `UPDATE` or `DELETE` with `LIMIT` marks the entry partial with the reason `limit`. A `SELECT ... LIMIT n` with the same `WHERE` does not reliably read the rows the write changes:
+
+- Even in one session, without other writers, MySQL 8.0 and MariaDB 10.6 picked different rows. When a secondary index covers the columns the `SELECT` reads, the `SELECT` walks that index while the write walks the primary key. `UPDATE wp_posts SET post_status = ... WHERE post_date < ... LIMIT 10` matched its before-image in 0 of 30 runs. Reading `SELECT *` instead matched in most shapes, but not on MySQL when a covering index can serve `*`.
+- `ORDER BY` on a column with equal values picked different rows in 9 to 15 of 30 runs.
+- `ORDER BY` on the primary key, followed by `LIMIT`, matched in 30 of 30 runs on both databases. Supporting `ORDER BY <all primary key columns> LIMIT n` is a candidate for a later release.
+
+WordPress core and WP-CLI's own commands produce no `UPDATE` or `DELETE` with `LIMIT`. `search-replace` reads with `ORDER BY <primary key> LIMIT` and then updates by primary key, which is supported.
+
+#### Checking the result
+
+When a statement is settled (see [Inserts](#inserts)), `rows_affected` is compared with the before-image of that statement:
+
+- `DELETE`: `rows_affected` must equal the number of rows in the before-image, and every one of those rows must be gone, checked with one `SELECT` by primary key.
+- `UPDATE`: `rows_affected` must not be larger than the number of rows in the before-image. It can be smaller, because MySQL counts only rows whose values changed: `wpdb` connects without the `CLIENT_FOUND_ROWS` flag. That is read from `wpdb`'s connection code, and an integration test pins it on both databases.
+- `INSERT ... ON DUPLICATE KEY UPDATE`: `rows_affected` must be 1 when the before-image found no row, and 0 or 2 when it found one.
+
+Any other result marks the entry partial with the reason `rows_mismatch`.
+
+#### Between the read and the write
+
+The before-image read and the write are two statements, and another process can change rows between them. The experiments showed this for every strategy that works with autocommit, also without `LIMIT`: a before-image of 4 rows, then a `DELETE` that removed 5. `SELECT ... FOR UPDATE` does not help under autocommit, because the lock is released when the `SELECT` ends. Only a transaction around the read and the write closes the gap, and the package cannot open one around a statement that belongs to the user's command.
+
+The check above catches every case in which the number of rows differs. It cannot catch an exact swap, where one row stops matching and another starts matching between the read and the write. This is a documented limitation.
 
 ### Upserts
 
@@ -123,13 +193,15 @@ SELECT ID, post_content FROM wp_posts WHERE post_content LIKE '%a%'
 
 ### Inserts
 
-The primary key of an auto-increment insert is only known after MySQL ran it. MySQL has already finished statement N when the filter sees statement N+1, so at that point the package reads `$wpdb->insert_id` and `$wpdb->rows_affected` for statement N. The same happens once more when the command ends.
+The primary key of an auto-increment insert is only known after MySQL ran it. MySQL has already finished statement N when the filter sees statement N+1, so at that point the package reads `$wpdb->insert_id` and `$wpdb->rows_affected` for statement N and runs the checks in [Checking the result](#checking-the-result). The same happens once more in the closer.
 
-A multi-row insert into an auto-increment table receives consecutive IDs starting at `insert_id` as long as `innodb_autoinc_lock_mode` is 0 or 1, or the statement is a "simple insert". **[verify]** for mode 2 (the default in MySQL 8); if consecutive IDs are not guaranteed there, the inserted rows are found by the values instead, or the entry becomes partial.
+Multi-row inserts make the entry partial in 1.0.0. A multi-row insert into an auto-increment table receives consecutive IDs starting at `insert_id` as long as `innodb_autoinc_lock_mode` is 0 or 1, or the statement is a "simple insert". Whether that holds in practice for mode 2 (the default in MySQL 8) is left open until a release adds multi-row inserts; if it does not, the inserted rows have to be found by their values instead.
 
 ### After-images
 
-When the command ends, every touched row is read once more by primary key. That is the state the command left behind and the reference for conflict detection. Reading it once at the end, instead of after every statement, is cheaper and gives the right answer: what matters is whether the row changed after the command, not during it.
+When the command ends, every touched row is read once more by primary key. That is the state the command left behind and the reference for conflict detection. Reading it once at the end, instead of after every statement, is cheaper, and what matters for conflicts is whether the row changed after the command.
+
+It has a limit that no read at the end can avoid: if another process (a browser request, a cron run, another WP-CLI command) changes a touched row while the command is still running, the after-image already contains that change. The change is then attributed to the command. An undo sees no conflict and writes the before-image back, which removes the other process's change as well. Reading after every statement would only narrow the window, not close it, so 1.0.0 keeps the single read and documents the limitation. For the `cron` option, where this is most likely, the package checks for it (see [Scheduled events](#scheduled-events)).
 
 ### Primary keys
 
@@ -139,15 +211,35 @@ Rows are identified by primary key, read once per table with `SHOW KEYS ... WHER
 
 Some writes should not be part of an undo, because restoring them is pointless or harmful:
 
-- the package's own journal tables
+- the package's own journal tables, including the statements that create them
+- the package's own option `undo_command_enabled`, so that undoing `wp undo disable` cannot turn recording back on
 - transients: `wp_options` rows whose `option_name` starts with `_transient_` or `_site_transient_`
-- `cron` in `wp_options`, which WordPress rewrites constantly **[verify]** whether excluding it can break an undo of `wp cron event` commands; if it can, record it and accept the conflicts
 
-The list is filterable with `undo_command_excluded_writes`. Excluded writes are counted and shown in `wp undo show`, so it is visible that they happened.
+The list is fixed in 1.0.0. Excluded writes are counted and shown in `wp undo show`, so it is visible that they happened. A command whose only writes are excluded creates no entry and prints no "Recorded as" line. Read-only commands do write an excluded row: WordPress 6.9 and newer runs `_wp_cron()` on shutdown, which sets the `doing_cron` transient.
+
+### Scheduled events
+
+The `cron` option is recorded like any other row. Excluding it was tested and breaks undo without any warning:
+
+- the undo of `wp cron event schedule` leaves the event scheduled;
+- the undo of `wp cron event unschedule` or `delete` does not bring a plugin's event or a single event back (core's recurring events come back by themselves);
+- the undo of `wp cron event run` loses a single event;
+- the undo of `wp post delete` on a scheduled post restores the post as `future` without its `publish_future_post` event, so it never publishes.
+
+Recording it has a cost. Any WP-CLI command can start a WP-Cron run through `_wp_cron()` on shutdown, core has an hourly event, and sites with Action Scheduler run cron every minute. Each run rewrites `cron`, so an entry that includes `cron` usually conflicts within minutes to an hour, and with `abort` the whole entry can no longer be undone. A conflict is safe; a silent wrong restore is not. An event-level comparison of `cron` is a candidate for a later release.
+
+Commands seen writing `cron`: `cron event schedule`, `unschedule` and `delete` (one write), `cron event run` (two writes for a recurring event), `post create` with a future or publish status, and `post update` or `post delete` on a scheduled post. Not seen writing it: `option update`, `post create` as draft, `user create`, `term create`, `plugin activate`, `plugin deactivate`, `cache flush`, `rewrite flush`, `post list`.
+
+Because `cron` is the row another process most likely changes during a command (see [After-images](#after-images)), the package keeps the last value this process wrote to it, taken from the `add_option_cron` and `update_option_cron` actions. When the entry closes, that value is compared with the after-image of `cron`. If they differ, another process wrote `cron` during the command, and the entry is marked partial with the reason `cron_changed_during_command`. The experiment showed why: without the check, an undo puts back an event that another process has already run.
 
 ### Transactions inside a command
 
-If a command opens its own transaction and rolls it back, the recorded before-images belong to writes that never happened. On `ROLLBACK`, the rows recorded since the matching `START TRANSACTION` are dropped from the entry. `ROLLBACK TO SAVEPOINT` makes the entry partial in 1.0.0, because tracking nested savepoints is not worth the complexity yet.
+In 1.0.0, transaction control marks the entry partial with the reason `transaction`. Two rules apply from the first release anyway, because they protect the journal itself:
+
+- Journal writes wait while a transaction the command opened is open (see [The entry while the command runs](#the-entry-while-the-command-runs)).
+- A transaction still open when the command ends is rolled back by the closer before it writes to the journal (see [Close](#close)).
+
+For a later release: if a command opens its own transaction and rolls it back, the recorded before-images belong to writes that never happened. On `ROLLBACK`, the rows recorded since the matching `START TRANSACTION` are dropped from the entry. `ROLLBACK TO SAVEPOINT` stays partial, because tracking nested savepoints is not worth the complexity yet.
 
 ### Commands that bypass `$wpdb`
 
@@ -204,7 +296,7 @@ Decisions:
 
 ### Visibility
 
-Recording is a side effect on every command, so it must never be invisible. When a command closes an entry with at least one row, the package prints one line with `WP_CLI::log()`: `Recorded as undo entry 17.` (or `Recorded as undo entry 17 (partial: size_limit).`). It is skipped when STDOUT is piped (`WP_CLI\Utils\isPiped()`), so `--format=json` output stays clean, and WP-CLI's `--quiet` hides it. Commands that only read print nothing. `--debug=undo` shows every recording decision.
+Recording is a side effect on every command, so it must never be invisible. When a command closes an entry, the package prints one line with `WP_CLI::log()`: `Recorded as undo entry 17.` (or `Recorded as undo entry 17 (partial: size_limit).`). An entry exists only when there was something to record, so commands whose only writes are excluded print nothing. It is skipped when STDOUT is piped (`WP_CLI\Utils\isPiped()`), so `--format=json` output stays clean, and WP-CLI's `--quiet` hides it. Commands that only read print nothing. `--debug=undo` shows every recording decision.
 
 ### Retention and limits
 
@@ -223,7 +315,7 @@ Pruning runs when a new entry is closed, never during a command. When an entry r
 
 ### Order of checks
 
-1. The entry exists, belongs to this site and has status `ready`, or `partial` with `--partial`.
+1. The entry exists, belongs to this site and has status `ready`. A `partial` entry is never restored in 1.0.0 (exit code 3). An entry with status `recording` is never restored either (exit code 3): its command is still running, or its process ended without closing it (see [When the closer does not run](#when-the-closer-does-not-run)). `wp undo last` takes the most recent entry, whatever its status, and refuses it in the same way. It never skips to an older entry, because that would undo a different command than the one the user just ran.
 2. No later, not yet undone entry touched the same rows. If one did, that entry has to be undone first. `wp undo revert` names it.
 3. Conflict detection for every row.
 4. Confirmation prompt with a summary, unless `--yes`.
@@ -255,8 +347,8 @@ Default (`--conflicts=abort`): any conflict means nothing is restored. `--confli
 
 ## Performance budget
 
-- Read statements: one prefix check, no regex. Target: a few microseconds per query.
-- Write statements: one extra `SELECT` per statement for the before-image, plus one `SELECT` per 500 touched rows at the end.
+- Read statements: one prefix check, no regex. Measured: about 0.1 microseconds per statement, against 0.3 to 0.6 for a full regex. On real read commands (`wp post list`, `wp option list`) the filter made no measurable difference (about 200 ms either way, median of at least 5 runs), and 20,000 `SELECT` statements stayed within noise.
+- Write statements: one extra `SELECT` per statement for the before-image, one more by primary key per `DELETE` for the result check, one journal `INSERT` per 500 recorded rows, plus one `SELECT` per 500 touched rows at the end.
 - A plain `wp post update` should not get measurably slower. A search-replace over 100,000 rows may take up to twice as long. Both are measured in the benchmark job, see [testing.md](testing.md).
 
 ## Security and privacy
@@ -267,11 +359,14 @@ Default (`--conflicts=abort`): any conflict means nothing is restored. `--confli
 
 ## Open questions
 
-These have to be answered by a spike before the architecture above is final.
+Questions 1 to 6 were the assumptions to check before the architecture was final; 7 and 8 were decisions about the public interface; 9 comes from WP-CLI 3.
 
-1. ~~Which WP-CLI hook starts and stops recording?~~ Answered from WP-CLI's `Runner.php` and `Subcommand.php`: `before_run_command` plus a shutdown function, see [When](#when). The spike only has to confirm it with a command that calls `WP_CLI::error()` halfway.
-2. Does `DELETE ... LIMIT n` without `ORDER BY` touch the same rows that `SELECT ... LIMIT n` with the same `WHERE` returns?
-3. With `innodb_autoinc_lock_mode = 2`, are IDs of a multi-row `INSERT` from one statement consecutive in practice? (MySQL documents that they may not be.)
-4. Can excluding the `cron` option break an undo of `wp cron event` commands?
+1. ~~Which WP-CLI hook starts and stops recording?~~ Answered with corrections. A shutdown function closes the entry, but it has to be registered when the package loads and defer itself, because one registered in `before_run_command` does not run after a PHP fatal error. Recording starts on `after_wp_load`, not `before_run_command`, so that `wp eval` and `wp eval-file` are recorded. A single flag replaces the depth counter. See [When](#when).
+2. ~~Does `DELETE ... LIMIT n` without `ORDER BY` touch the same rows that `SELECT ... LIMIT n` with the same `WHERE` returns?~~ No, on MySQL 8.0 and MariaDB 10.6, even in one session. `LIMIT` makes the entry partial in 1.0.0. See [`LIMIT`](#limit).
+3. With `innodb_autoinc_lock_mode = 2`, are IDs of a multi-row `INSERT` from one statement consecutive in practice? (MySQL documents that they may not be.) Deferred: multi-row inserts make the entry partial in 1.0.0. To be answered by the release that adds them.
+4. ~~Can excluding the `cron` option break an undo of `wp cron event` commands?~~ Yes, silently. `cron` is recorded, and a change by another process during the command makes the entry partial. See [Scheduled events](#scheduled-events).
 5. ~~Do common drop-ins keep the `query` filter?~~ Yes for HyperDB, LudicrousDB and Query Monitor (read from their source). Other drop-ins may not: `wp undo status` runs a test query and reports whether the filter fired.
-6. ~~Can `WP_CLI_UNDO=0` be read early enough?~~ Yes: `getenv()` and the runner's extra config are available in `before_run_command`, before any filter is registered.
+6. ~~Can `WP_CLI_UNDO=0` be read early enough?~~ Yes: `getenv()` and the runner's extra config are available in `after_wp_load`, before any filter is registered.
+7. ~~How should `wp undo list` and `wp undo revert` present an entry whose process ended without closing it?~~ Decided: it keeps status `recording` and is refused with exit code 3. See [When the closer does not run](#when-the-closer-does-not-run).
+8. ~~Should `wp undo last` take the most recent entry and refuse it when it is not `ready`, instead of the most recent `ready` entry?~~ Decided: it takes the most recent entry and refuses it when it is not `ready`. See [Order of checks](#order-of-checks).
+9. In WP-CLI 3, `wp db query` and `wp db import` fall back to `$wpdb` when no `mysql` client is installed. **[verify]** Whether their statements then reach the `query` filter after `after_wp_load`. If they do, a `db query` is recorded like any other command and a `db import` becomes partial at its first schema statement, and the note in [Commands that bypass `$wpdb`](#commands-that-bypass-wpdb) must only print when the `mysql` client is used.

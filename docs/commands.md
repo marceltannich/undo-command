@@ -40,9 +40,17 @@ wp undo list [--fields=<fields>] [--format=<format>]
 
 Default fields: `id`, `time`, `command`, `rows`, `status`. Also available: `tables`, `user`. Formats: `table`, `csv`, `json`, `yaml`, `ids`, `count`.
 
+| Status | Meaning |
+| --- | --- |
+| `recording` | The command is still running, or its process ended without closing the entry (Ctrl+C, a killed process). Never restored. |
+| `ready` | Complete. Can be undone. |
+| `partial` | Something was not recorded; `wp undo show` lists the reasons. Never restored in 1.0.0. |
+| `undone` | Already undone. |
+| `failed` | An undo ran, but a restored row did not match its recorded state afterwards. |
+
 ## wp undo show
 
-Shows what one entry changed, per table: rows updated, deleted and inserted, writes that were excluded, and the reasons an entry is partial.
+Shows what one entry changed, per table: rows updated, deleted and inserted, writes that were excluded, and the reasons an entry is partial: `size_limit`, `limit` (`UPDATE` or `DELETE` with `LIMIT`), `rows_mismatch` (the database changed a different number of rows than were read before), `cron_changed_during_command`, `transaction`, `parse_failure`, or an unsupported statement.
 
 ```
 wp undo show <id> [--format=<format>]
@@ -63,13 +71,13 @@ wp undo revert <id> [--dry-run] [--yes]
 | 0 | Restored, or nothing to do with `--dry-run` |
 | 1 | Error: entry not found, already undone, database error |
 | 2 | Not restored because of conflicts |
-| 3 | Not restored because the entry is partial |
+| 3 | Not restored because the entry is partial or still has status `recording` |
 
 Distinct exit codes let scripts tell "nothing happened because it was unsafe" apart from a failure.
 
 ## wp undo last
 
-Same as `revert`, for the most recent entry with status `ready`.
+Same as `revert`, for the most recent entry. If that entry is not `ready`, nothing is restored and its id is named; `last` never skips to an older entry.
 
 ```
 wp undo last [--dry-run] [--yes]
@@ -97,4 +105,4 @@ Decisions, not settings. If real use shows they are wrong, they change in a rele
 | --- | --- |
 | Entries are kept for | 30 days |
 | Size limit per entry | 256 MB of compressed rows |
-| Not recorded | Transients (`_transient_*`, `_site_transient_*` in the options table) |
+| Not recorded | Transients (`_transient_*`, `_site_transient_*` in the options table), the package's own option `undo_command_enabled` and its journal tables |
