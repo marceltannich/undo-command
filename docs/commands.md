@@ -1,0 +1,100 @@
+# Commands
+
+Reference for the `wp undo` subcommands in 1.0.0. The same text becomes the docblocks of the command class, so `wp help undo <subcommand>` shows it. Later additions are listed in [roadmap.md](roadmap.md).
+
+Following the WP-CLI philosophy of "decisions, not options", 1.0.0 has as few options as possible. Everything else uses WP-CLI's own parameters and conventions:
+
+| WP-CLI feature | Used for |
+| --- | --- |
+| `--yes` (via `WP_CLI::confirm()`) | Skipping the confirmation of `revert`, `last`, `prune` and `disable` |
+| `--format`, `--fields` (via `WP_CLI\Formatter`) | Output of `list` and `show` |
+| `--dry-run` | Previewing an undo, the same flag `search-replace` uses |
+| `--quiet` | Hiding the "Recorded as undo entry" line |
+| `--debug=undo` | Seeing why a statement was recorded, excluded or made the entry partial |
+| `sensitive` arguments in a command's synopsis | Masking secrets in the stored command line, as WP-CLI does in `--prompt` output |
+| `WP_CLI::halt()` exit codes | Telling scripts why an undo did not happen |
+
+## wp undo enable
+
+Turns recording on for the current site. Creates the journal tables and stores the setting in the site's database, so it applies to everyone who runs WP-CLI against this site with the package installed. Refuses on multisite in 1.0.0.
+
+```
+wp undo enable
+```
+
+## wp undo disable
+
+Turns recording off. The journal is kept; delete it with `wp undo prune --all`.
+
+```
+wp undo disable [--yes]
+```
+
+## wp undo list
+
+Lists entries, newest first.
+
+```
+wp undo list [--fields=<fields>] [--format=<format>]
+```
+
+Default fields: `id`, `time`, `command`, `rows`, `status`. Also available: `tables`, `user`. Formats: `table`, `csv`, `json`, `yaml`, `ids`, `count`.
+
+## wp undo show
+
+Shows what one entry changed, per table: rows updated, deleted and inserted, writes that were excluded, and the reasons an entry is partial.
+
+```
+wp undo show <id> [--format=<format>]
+```
+
+`<id>` can be `last`.
+
+## wp undo revert
+
+Undoes one entry. If any recorded row changed after the command, nothing is restored and the conflicting rows are listed.
+
+```
+wp undo revert <id> [--dry-run] [--yes]
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Restored, or nothing to do with `--dry-run` |
+| 1 | Error: entry not found, already undone, database error |
+| 2 | Not restored because of conflicts |
+| 3 | Not restored because the entry is partial |
+
+Distinct exit codes let scripts tell "nothing happened because it was unsafe" apart from a failure.
+
+## wp undo last
+
+Same as `revert`, for the most recent entry with status `ready`.
+
+```
+wp undo last [--dry-run] [--yes]
+```
+
+## wp undo prune
+
+Deletes entries from the journal. They can no longer be undone afterwards. Entries older than 30 days are deleted automatically.
+
+```
+wp undo prune [<id>...] [--all] [--yes]
+```
+
+## Skipping one command
+
+```bash
+WP_CLI_UNDO=0 wp post delete 42 --force
+```
+
+## Fixed values
+
+Decisions, not settings. If real use shows they are wrong, they change in a release.
+
+| What | Value |
+| --- | --- |
+| Entries are kept for | 30 days |
+| Size limit per entry | 256 MB of compressed rows |
+| Not recorded | Transients (`_transient_*`, `_site_transient_*` in the options table) |

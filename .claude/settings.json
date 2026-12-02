@@ -1,0 +1,50 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(composer install)",
+      "Bash(composer test)",
+      "Bash(composer test:*)",
+      "Bash(composer lint)",
+      "Bash(composer phpcs)",
+      "Bash(composer phpcs:*)",
+      "Bash(composer phpcbf:*)",
+      "Bash(composer phpunit:*)",
+      "Bash(composer behat:*)",
+      "Bash(composer bench)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git rev-parse:*)"
+    ],
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(wp db reset:*)",
+      "Bash(wp db drop:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "php \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check-edit.php"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "php \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/phpcs-changed.php"
+          }
+        ]
+      }
+    ]
+  }
+}

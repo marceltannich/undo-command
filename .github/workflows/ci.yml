@@ -1,0 +1,160 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-phpcs:
+    name: Lint and coding standards
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+
+      # The package does not commit composer.lock, so every job resolves
+      # dependencies for its own PHP version.
+      - name: Install dependencies
+        run: composer update --no-interaction --no-progress
+
+      - name: Validate composer.json
+        run: composer validate --strict
+
+      - name: Lint
+        run: composer lint
+
+      - name: Coding standards
+        run: composer phpcs
+
+      # A fixed image version, so a new actionlint release cannot turn CI red
+      # without a change in this repository.
+      - name: Check workflow files
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+
+  phpunit:
+    name: Unit tests (PHP ${{ matrix.php }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer update --no-interaction --no-progress
+
+      - name: Unit tests
+        run: composer phpunit
+
+  integration-behat:
+    name: Integration and Behat (PHP ${{ matrix.php }}, ${{ matrix.db }}, WordPress ${{ matrix.wp }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php: '7.4', db: 'mysql:8.0', wp: 'latest' }
+          - { php: '7.4', db: 'mariadb:10.6', wp: 'latest' }
+          - { php: '8.3', db: 'mysql:8.0', wp: 'latest' }
+          - { php: '8.3', db: 'mariadb:10.6', wp: 'latest' }
+          - { php: '7.4', db: 'mysql:8.0', wp: '6.0' }
+    services:
+      database:
+        image: ${{ matrix.db }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      WP_CLI_TEST_DBHOST: 127.0.0.1:3306
+      WP_CLI_TEST_DBUSER: root
+      WP_CLI_TEST_DBPASS: root
+      WP_CLI_TEST_DBNAME: wp_cli_test
+      WP_CLI_TEST_DBROOTUSER: root
+      WP_CLI_TEST_DBROOTPASS: root
+      WP_TESTS_DB_NAME: undo_command_tests
+      WP_VERSION: ${{ matrix.wp }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Extracting the WordPress download in the Behat suite needs more than
+      # the usual 128 MB.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+          ini-values: memory_limit=512M
+
+      # Pins the integration suite (core and test library from Composer) to
+      # the newest patch release of the matrix minor version. Behat downloads
+      # exactly WP_VERSION above (6.0, not 6.0.x), so both suites run the
+      # same minor version but not always the same patch release. The
+      # WordPress 6.0 test library was released with PHPUnit Polyfills 1.x,
+      # so pinned versions use 1.x.
+      - name: Pin WordPress ${{ matrix.wp }}
+        if: matrix.wp != 'latest'
+        run: >-
+          composer require --dev --no-update --no-interaction
+          "roots/wordpress-no-content:${{ matrix.wp }}.*"
+          "wp-phpunit/wp-phpunit:${{ matrix.wp }}.*"
+          "yoast/phpunit-polyfills:^1.1"
+
+      - name: Install dependencies
+        run: composer update --no-interaction --no-progress
+
+      - name: Integration tests
+        run: composer integration
+
+      - name: Behat
+        run: composer behat
+
+  bench:
+    name: Benchmark
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    # No database service yet: the placeholder measures nothing. The MySQL 8.0
+    # service comes with the first benchmark.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer update --no-interaction --no-progress
+
+      - name: Benchmark
+        run: |
+          set -o pipefail
+          composer bench | tee -a "$GITHUB_STEP_SUMMARY"

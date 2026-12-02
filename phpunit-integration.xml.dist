@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<phpunit
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+	bootstrap="tests/phpunit/integration/bootstrap.php"
+	beStrictAboutTestsThatDoNotTestAnything="true"
+	beStrictAboutOutputDuringTests="true"
+	colors="true"
+>
+	<testsuites>
+		<testsuite name="integration">
+			<directory suffix="_Test.php">tests/phpunit/integration</directory>
+		</testsuite>
+	</testsuites>
+</phpunit>

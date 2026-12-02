@@ -1,0 +1,130 @@
+# wp undo
+
+**Undo for WP-CLI.** Every WP-CLI command that changes the database is recorded, row by row. When a command did something you did not mean, `wp undo last` puts back exactly the rows it changed and nothing else.
+
+> Status: in development. This README describes the planned 1.0.0 release. Installing the package today does not record or undo anything yet; see [docs/roadmap.md](docs/roadmap.md).
+
+## The problem
+
+WP-CLI writes to the database the moment you press return. There is no preview unless you remembered `--dry-run`, and there is no undo.
+
+- `wp search-replace 'http://example.com' 'https://example.com'` on the wrong site, or with a typo in the second argument.
+- `wp post delete $(wp post list --post_type=page --format=ids)` when the list held more than you thought.
+- `wp option update siteurl` on production instead of staging.
+- `wp eval-file migrate.php` with a bug in line 40, after line 39 already changed 12,000 rows.
+
+Today the only way back is a backup. Restoring one also throws away everything that happened after it: orders, comments, form entries, edits by other people. On a busy site that is often worse than the mistake.
+
+`wp undo` reverts one command. Orders placed afterwards stay where they are.
+
+## How it works
+
+1. **Record.** While a command runs, every `UPDATE`, `DELETE` and `INSERT` that goes through `$wpdb` is seen first. Before it runs, the rows it is about to touch are read and stored. When the command ends, the state it left behind is stored too.
+2. **Group.** Everything one command did is one entry in the journal: the command line, the user, the time, the tables and the number of rows. After the command, one line tells you so: `Recorded as undo entry 17.` (hidden with `--quiet`). Commands that only read leave no entry and print nothing.
+3. **Check.** Before an undo, each row is compared with the state the command left. If any row has changed since (a new edit, a new order status), that is a conflict, and nothing is restored.
+4. **Restore.** Rows are put back in reverse order, in a transaction where the tables support it. The undo is recorded as an entry of its own, so it can be undone as well.
+
+The full design, including the parts that are hard, is in [docs/design.md](docs/design.md).
+
+## Example
+
+```console
+$ wp search-replace 'staging.example.com' 'exmaple.com'
+Success: Made 4,212 replacements.
+
+$ wp undo list
++----+---------------------+------------------------------------------------+-------+--------+
+| id | time                | command                                        | rows  | status |
++----+---------------------+------------------------------------------------+-------+--------+
+| 17 | 2026-11-29 10:42:13 | search-replace staging.example.com exmaple.com | 3,980 | ready  |
+| 16 | 2026-11-29 10:40:02 | option update blogname 'Example'               | 1     | ready  |
++----+---------------------+------------------------------------------------+-------+--------+
+
+$ wp undo last
+Entry 17: search-replace staging.example.com exmaple.com
+Restores 3,980 rows in 6 tables. No conflicts.
+Undo this command? [y/n] y
+Success: Restored 3,980 rows. Recorded as entry 18.
+```
+
+## What it can undo
+
+- Anything that writes through `$wpdb`: core commands such as `post`, `user`, `term`, `comment`, `option`, `menu`, `meta`, `search-replace`, `rewrite`, `role` and `cap`, commands from plugins and other packages, and your own scripts run with `wp eval` or `wp eval-file`.
+- Single-table updates and deletes, single-row inserts, and single-row `INSERT ... ON DUPLICATE KEY UPDATE`, which WordPress uses to save options.
+- Serialized data. Rows are restored byte for byte, so nothing has to be unserialized or understood.
+
+## What it cannot undo
+
+Being clear about this matters more than any feature.
+
+- **Commands that bypass WordPress.** `wp db query`, `wp db import`, `wp db reset` and `wp db drop` talk to MySQL directly. They never appear in the journal. A coarser, table-level undo for them is planned.
+- **Files.** Plugin and theme installs, updates and deletions, uploads, `wp config` changes. File support is planned.
+- **Things that left the site.** Emails that were sent, webhooks and API calls, payments. Undoing the database does not recall them.
+- **Statements 1.0.0 does not handle yet.** Schema changes (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`), `REPLACE`, multi-row inserts, multi-table updates and transactions a command rolls back itself. They mark the entry partial.
+- **Tables without a primary key.** Rows in such tables cannot be identified safely, so writes to them make the entry partial.
+- **Multisite.** 1.0.0 supports single sites only; `wp undo enable` refuses on a network.
+- **Very large commands.** Above the size limit (256 MB of recorded rows) recording stops, you get a warning, and the entry is marked partial. For a full-site search-replace on a large database, take a `wp db export` as well.
+
+A partial entry can still be inspected with `wp undo show`, but 1.0.0 does not restore it, so you never get half an undo by accident.
+
+## Installation
+
+Requires WP-CLI 2.8 or newer, PHP 7.4 or newer, WordPress 6.0 or newer, and MySQL 8.0+ or MariaDB 10.6+ (the versions it is tested on).
+
+```bash
+wp package install https://github.com/marceltannich/undo-command.git
+```
+
+Nothing is installed into WordPress itself: no plugin, no admin screen.
+
+Recording is off until you turn it on for a site:
+
+```bash
+wp undo enable
+```
+
+This creates the two journal tables and stores the setting in the site's database. From then on every WP-CLI command on that site is recorded, whoever runs it and from whichever machine, as long as the package is installed there. `wp undo disable` stops recording and keeps the journal.
+
+## Usage
+
+```bash
+wp undo list                      # recent entries
+wp undo show 17                   # what entry 17 changed, table by table
+wp undo last                      # undo the most recent entry
+wp undo revert 17                 # undo a specific entry
+wp undo revert 17 --dry-run       # what would be restored, and any conflicts
+wp undo prune 17                  # delete an entry from the journal
+```
+
+All subcommands and their options are in [docs/commands.md](docs/commands.md). They use WP-CLI's usual parameters: `--format`, `--fields`, `--yes`, `--dry-run`, `--quiet` to hide the "Recorded as undo entry" line, and `--debug=undo` to see what is recorded and why.
+
+### Conflicts
+
+A conflict means a row changed after the command you want to undo. `wp undo` then lists the conflicting rows and restores nothing, so newer changes are never overwritten. Options to skip or overwrite conflicting rows are planned for a later version.
+
+### Skipping one command
+
+```bash
+WP_CLI_UNDO=0 wp post delete 42 --force
+```
+
+
+## Privacy
+
+The journal keeps a copy of the rows a command changed or deleted. If you delete a user to honour an erasure request, their data stays in the journal until the entry is pruned. Entries are kept for 30 days, and you can remove one right away:
+
+```bash
+wp undo prune 17
+```
+
+The journal lives in the same database as the data it copies, so it is not exposed to anyone who could not already read that data.
+
+## Development
+
+The package skeleton and the test setup exist: Composer configuration, coding standards, the `wp undo` namespace, unit, integration and Behat suites, and a CI workflow. Nothing is recorded yet, and `wp help undo` says so.
+
+To run the tests on your machine, follow [Running the tests locally](docs/testing.md#running-the-tests-locally). Coding standards, test strategy and CI are described in [docs/testing.md](docs/testing.md), and the conventions for contributors and coding agents are in [AGENTS.md](AGENTS.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

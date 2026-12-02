@@ -1,0 +1,13 @@
+vendor/
+# A package does not pin its dependencies; each install resolves them anew.
+/composer.lock
+.phpunit.result.cache
+/tests/bench/results/
+.DS_Store
+
+# Internal notes and agent working files, never public
+/internal/
+
+# Personal Claude Code files
+CLAUDE.local.md
+.claude/settings.local.json
