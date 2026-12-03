@@ -1,0 +1,11 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "wp_posts",
+	"where": "ID = 4",
+	"set_columns": [
+		"comment_count",
+		"post_title"
+	],
+	"reasons": []
+}

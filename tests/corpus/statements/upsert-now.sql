@@ -1,0 +1,1 @@
+INSERT INTO wp_options (option_name, option_value) VALUES ('a', '1') ON DUPLICATE KEY UPDATE option_value = CONCAT(VALUES(option_value), NOW())

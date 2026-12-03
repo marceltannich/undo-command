@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_content = '/*! not code */ -- # ' WHERE ID = 1

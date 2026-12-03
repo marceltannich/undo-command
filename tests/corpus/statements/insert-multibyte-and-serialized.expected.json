@@ -1,0 +1,16 @@
+{
+	"source": "hand-written",
+	"class": "insert",
+	"table": "wp_usermeta",
+	"columns": [
+		"user_id",
+		"meta_key",
+		"meta_value"
+	],
+	"values": [
+		"1",
+		"nickname",
+		"a:1:{s:4:\"name\";s:9:\"Zoë 😀\";}"
+	],
+	"reasons": []
+}

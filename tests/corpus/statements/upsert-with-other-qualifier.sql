@@ -1,0 +1,1 @@
+INSERT INTO wp_options (option_name, option_value) VALUES ('a', '1') ON DUPLICATE KEY UPDATE other.option_value = 2

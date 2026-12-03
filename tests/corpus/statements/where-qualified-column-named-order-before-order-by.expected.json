@@ -1,0 +1,7 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_posts",
+	"where": "wp_posts.order = 5",
+	"reasons": []
+}

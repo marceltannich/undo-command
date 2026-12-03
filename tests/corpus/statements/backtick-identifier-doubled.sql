@@ -1,0 +1,1 @@
+UPDATE `wp``odd` SET `a``b` = 1, `a``b` = 2 WHERE `x``y` = 1

@@ -1,0 +1,9 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_posts",
+	"where": "ID > 1",
+	"reasons": [
+		"limit"
+	]
+}

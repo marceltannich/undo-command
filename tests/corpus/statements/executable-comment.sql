@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_status = 'draft' /*!50000 , post_title = 'x' */ WHERE ID = 1

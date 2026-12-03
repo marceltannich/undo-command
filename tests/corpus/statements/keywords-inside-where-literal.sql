@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE post_title = 'a LIMIT 1 ORDER BY x; DROP' AND ID > 2

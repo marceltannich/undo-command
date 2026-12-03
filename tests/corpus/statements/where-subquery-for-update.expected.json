@@ -1,0 +1,7 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_posts",
+	"where": "ID IN (SELECT post_id FROM wp_postmeta WHERE meta_key = 'a' FOR UPDATE)",
+	"reasons": []
+}

@@ -1,0 +1,16 @@
+{
+	"source": "hand-written",
+	"class": "insert",
+	"table": "wp_postmeta",
+	"columns": [
+		"a",
+		"b",
+		"c"
+	],
+	"values": [
+		"\u0000\b\u001a\\%\\_x\n\r\t\\",
+		"say \"hi\" and ''ok'' and \"",
+		""
+	],
+	"reasons": []
+}

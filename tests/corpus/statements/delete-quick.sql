@@ -1,0 +1,1 @@
+delete quick from wp_posts where ID = 1

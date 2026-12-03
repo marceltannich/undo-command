@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_title = example_function(ID) WHERE ID = 1

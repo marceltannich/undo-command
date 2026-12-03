@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_title = 'It''s' WHERE post_name = 'don''t LIMIT 1'

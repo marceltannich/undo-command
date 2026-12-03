@@ -1,0 +1,9 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_posts",
+	"where": "ID IN (SELECT ID FROM (SELECT ID FROM wp_posts ORDER BY ID OFFSET 1 ROWS) d)",
+	"reasons": [
+		"limit"
+	]
+}

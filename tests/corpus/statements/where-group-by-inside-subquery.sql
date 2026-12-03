@@ -1,0 +1,1 @@
+DELETE FROM wp_postmeta WHERE post_id IN (SELECT post_id FROM wp_postmeta GROUP BY post_id HAVING COUNT(*) > 1)

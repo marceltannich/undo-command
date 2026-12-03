@@ -1,0 +1,7 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "order",
+	"where": "`limit` = 1 AND `where` = 2",
+	"reasons": []
+}

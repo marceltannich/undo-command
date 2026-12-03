@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE ID IN (SELECT @last := ID FROM wp_posts)

@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE post_status = 'trash' LIMIT 100

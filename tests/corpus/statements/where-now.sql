@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_status = 'publish' WHERE post_date < NOW()

@@ -1,0 +1,1 @@
+INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('example_settings', 'a:4:{s:5:\"title\";s:13:\"It\'s \"quoted\"\";s:4:\"city\";s:7:\"Zürich\";s:5:\"emoji\";s:4:\"😀\";s:4:\"path\";s:7:\"C:\\temp\";}', 'on') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)

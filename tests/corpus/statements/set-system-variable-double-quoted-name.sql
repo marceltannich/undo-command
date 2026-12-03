@@ -1,0 +1,1 @@
+SET @@session."AutoCommit" = 1

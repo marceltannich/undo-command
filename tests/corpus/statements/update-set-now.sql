@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_modified = NOW(), post_modified_gmt = UTC_TIMESTAMP(), post_password = UUID(), menu_order = FLOOR(RAND() * 10) WHERE ID = 1

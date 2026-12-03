@@ -1,0 +1,1 @@
+UPDATE wp_posts SET menu_order = 1 WHERE post_parent = 4 ORDER BY ID FETCH NEXT 2 ROWS ONLY

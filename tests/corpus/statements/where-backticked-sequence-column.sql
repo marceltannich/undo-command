@@ -1,0 +1,1 @@
+UPDATE wp_posts SET menu_order = 1 WHERE ID = example_sequence.`nextval`

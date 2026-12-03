@@ -1,0 +1,1 @@
+DELETE FROM wp_posts PARTITION (p0) WHERE ID = 1

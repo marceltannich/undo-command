@@ -1,0 +1,10 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "wp_posts",
+	"where": "post_parent = 9",
+	"set_columns": [
+		"menu_order"
+	],
+	"reasons": []
+}

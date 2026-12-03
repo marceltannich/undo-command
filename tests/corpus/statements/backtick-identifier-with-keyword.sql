@@ -1,0 +1,1 @@
+DELETE FROM `order` WHERE `limit` = 1 AND `where` = 2

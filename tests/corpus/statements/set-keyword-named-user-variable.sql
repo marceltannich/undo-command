@@ -1,0 +1,1 @@
+UPDATE wp_postmeta SET meta_value = @where WHERE meta_id = 5

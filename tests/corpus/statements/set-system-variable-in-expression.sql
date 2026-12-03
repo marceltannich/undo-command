@@ -1,0 +1,1 @@
+UPDATE wp_options SET option_value = @@session.sql_mode WHERE option_id = 5

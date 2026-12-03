@@ -1,0 +1,9 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "wp_posts",
+	"set_columns": [
+		"post_status"
+	],
+	"reasons": []
+}

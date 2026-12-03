@@ -1,0 +1,1 @@
+UPDATE `my table` SET `my col` = 1 WHERE `the id` = 2

@@ -1,0 +1,1 @@
+UPDATE wp_postmeta SET meta_value = CONCAT(@'limit', @"order", @`where`) WHERE meta_id = 5

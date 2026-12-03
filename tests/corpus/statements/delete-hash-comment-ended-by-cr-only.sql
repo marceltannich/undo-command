@@ -1,0 +1,1 @@
+DELETE FROM wp_posts # noteWHERE ID = 1

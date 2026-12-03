@@ -1,0 +1,1 @@
+UPDATE `wp_posts` SET `post_content` = REPLACE(REPLACE(`post_content`, 'http://example.com', 'https://example.com'), 'http:\\/\\/example.com', 'https:\\/\\/example.com');

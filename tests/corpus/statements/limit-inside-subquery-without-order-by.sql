@@ -1,0 +1,1 @@
+DELETE FROM wp_postmeta WHERE post_id IN (SELECT ID FROM (SELECT ID FROM wp_posts LIMIT 5) AS x)

@@ -1,0 +1,8 @@
+{
+	"source": "hand-written",
+	"class": "transaction",
+	"transaction": "close",
+	"reasons": [
+		"transaction"
+	]
+}

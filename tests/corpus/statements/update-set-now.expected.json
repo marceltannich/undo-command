@@ -1,0 +1,13 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "wp_posts",
+	"where": "ID = 1",
+	"set_columns": [
+		"post_modified",
+		"post_modified_gmt",
+		"post_password",
+		"menu_order"
+	],
+	"reasons": []
+}

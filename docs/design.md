@@ -132,16 +132,81 @@ The filter receives SQL as a string. A full SQL parser is not needed and would b
 | Single-table update | `UPDATE wp_posts SET ... WHERE ...` | Before-image by `WHERE` |
 | Single-table delete | `DELETE FROM wp_postmeta WHERE ...` | Before-image by `WHERE` |
 | Insert | `INSERT INTO wp_posts (...) VALUES (...)` | Primary keys recorded after it ran |
-| Upsert | `INSERT ... ON DUPLICATE KEY UPDATE`, `REPLACE INTO` | Before-image by unique key values |
+| Upsert | `INSERT ... ON DUPLICATE KEY UPDATE`; `REPLACE INTO` in a later release (see [Upserts](#upserts)) | Before-image by unique key values |
 | Schema | `CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME` | Not undoable, entry becomes partial |
-| Transaction control | `START TRANSACTION`, `BEGIN`, `SET autocommit = 0`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` | See [Transactions inside a command](#transactions-inside-a-command) |
-| Anything else | Multi-table `UPDATE ... JOIN`, `DELETE t1, t2 FROM ...`, `INSERT ... SELECT`, `LOAD DATA` | Not undoable, entry becomes partial |
+| Transaction control | `START TRANSACTION`, `BEGIN`, `SET autocommit = 0`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE SAVEPOINT`, `XA` | See [Transactions inside a command](#transactions-inside-a-command) |
+| Anything else | Multi-table `UPDATE ... JOIN`, `DELETE t1, t2 FROM ...`, `INSERT ... SELECT`, `REPLACE`, `LOAD DATA`, `SET NAMES` | Not undoable, entry becomes partial |
 
-Classification works on a normalised copy of the statement: leading comments and whitespace removed, string literals and quoted identifiers masked so that a `WHERE` inside a string is never mistaken for a keyword. The masking step is the one piece of SQL handling that has to be exactly right, so it gets the largest test set (see [testing.md](testing.md)).
+Classification works on a masked copy of the statement. String literals (single and double quotes, with `\'` and `''` escapes) and backtick-quoted identifiers keep their quote characters but have their content replaced, and comments (`/* */`, `#`, and `--` followed by whitespace, a control character or the end) become spaces. A `WHERE` inside a string is then never mistaken for a keyword. The copy has the same byte length as the original, so text found in the copy, such as the `WHERE` clause, is cut from the original at the same offsets. The masking step is the one piece of SQL handling that has to be exactly right, so it gets the largest test set (see [testing.md](testing.md)).
 
-Masking is a scanner that walks the string with `strcspn()` from one quote character to the next, not a regular expression. The obvious masking regex returned `NULL` on a 1 MB `UPDATE` (JIT stack or recursion limit), and an unrolled possessive pattern failed at 16 MB (backtrack limit). The scanner handled 16 MB in 138 ms. Statements of that size are real: a search-replace in SQL mode or a large serialized option.
+Masking is a scanner that walks the string with `strcspn()` from one quote or comment character to the next, not a regular expression. The obvious masking regex returned `NULL` on a 1 MB `UPDATE` (JIT stack or recursion limit), and an unrolled possessive pattern failed at 16 MB (backtrack limit). The scanner handled 16 MB in 138 ms in that experiment. Statements of that size are real: a search-replace in SQL mode or a large serialized option.
 
-Wherever a `preg_*` function is still used on a statement, a `NULL` or `false` result marks the entry partial with the reason `parse_failure`. It never makes the statement count as a read.
+Time grows with the number of tokens, not with the number of bytes: a 16 MB string literal is one token, a 16 MB `IN` list millions. Runs of whitespace, digits, string literals and commas are passed over in one `strspn()` call, and the masked copy and unescaped values are built by appending to one string, not from an array of pieces. A unit test classifies a 1 MB and a 16 MB statement with one large literal (under 2 seconds each), and eight token-dense 16 MB statements (under 10 seconds each): an `IN` list of empty strings, many empty comments, one value of `\n` escapes, an `IN` list of numbers, deep parentheses, an `IN` list of identifiers, an `IN` list of qualified identifiers (`wp_posts.a`) and an `a=1 OR a=1 ...` chain. For every statement, memory grows by less than 5 times its size.
+
+Reads are detected before masking, by the first word after leading whitespace and comments: `SELECT`, `SHOW`, `DESCRIBE`, `DESC` or `EXPLAIN`, followed by a byte that cannot be part of an identifier. `EXPLAIN ANALYZE` and `DESCRIBE ANALYZE` run the statement and are not reads; nor are `WITH ...` and a statement that starts with `(`. The rest of a read is not scanned, because reads are by far the most frequent statements. So an executable comment inside a `SELECT` stays a read, and so does a `SELECT` that calls a stored function or reads a sequence (`NEXTVAL()`, `NEXT VALUE FOR`): rows such a function writes are not recorded.
+
+The `WHERE` of an update or delete is run a second time, as the before-image query. The classifier refuses a `WHERE` (the statement becomes "anything else") when it contains:
+
+- a user or system variable, including a bare `@`, or `:=`;
+- a clock word without parentheses, such as `CURRENT_TIMESTAMP`;
+- a sequence: `NEXT VALUE FOR`, `PREVIOUS VALUE FOR`, or a `NEXTVAL`, `CURRVAL` or `LASTVAL` column after a `.`;
+- a name followed by `(` that is not on a short list of keywords (`IN`, `EXISTS`, `NOT`, `SELECT` and the like) and deterministic built-in functions without side effects (such as `CONCAT`, `LOWER`, `IFNULL`, `COUNT`). `RAND()`, `NOW()`, `UUID()`, `SLEEP()`, `NEXTVAL()`, qualified names such as `db.f()` and stored functions are not on the list;
+- `UNION`, `INTO`, `FOR`, `LOCK`, `PROCEDURE`, `WINDOW`, `GROUP` or `HAVING` outside parentheses, which belong to a `SELECT`; inside a subquery they are accepted.
+
+A `LIMIT`, `OFFSET` or `FETCH` anywhere in the `WHERE`, also inside a subquery, adds the reason `limit`, because a second run need not pick the same rows. Views referenced in a subquery are not inspected: a view that calls a function with side effects is not detected.
+
+In `SET` and `ON DUPLICATE KEY UPDATE`, the after-image is read back from the table, so built-ins that give a different value on every call but write nothing (`NOW()`, `RAND()`, `UUID()` and similar) are accepted, as are user variables. A call of anything else (stored functions, `NEXTVAL()`, `SLEEP()`, `GET_LOCK()`), `NEXT VALUE FOR`, a sequence column, `:=` and a bare `@` make the statement "anything else". `ORDER BY`, with or without `LIMIT`, gets the same check: the server evaluates it for every row, so a stored function there could write rows that are not recorded.
+
+The masking assumes the server's default quoting: backslash escapes on, `ANSI_QUOTES` off, and a connection character set in which the byte `0x5C` is never part of a multibyte character (true for `utf8`, `utf8mb4` and `latin1`).
+
+#### What the classifier returns
+
+`Statement::parse()` returns an immutable object with:
+
+| Getter | Content |
+| --- | --- |
+| `get_class()` | One of `read`, `update`, `delete`, `insert`, `upsert`, `schema`, `transaction`, `other` |
+| `get_table()` | Table name of an update, delete, insert or upsert, unquoted, prefix as written; otherwise null |
+| `get_where()` | The `WHERE` condition, cut from the original text without the keyword, before any `ORDER BY`, `LIMIT`, `OFFSET`, `FETCH` or `;`, with surrounding whitespace and comments removed. Callers always wrap it in parentheses. Null when there is no `WHERE` |
+| `get_set_columns()` | Distinct target columns of an update's `SET` or an upsert's `ON DUPLICATE KEY UPDATE` |
+| `get_columns()`, `get_values()` | Column list and single-row values of an insert or upsert, in the same order. Strings are unescaped, numbers are returned as written (never cast, so no precision is lost), `NULL` is null |
+| `get_transaction()` | `open`, `close` or null; see below |
+| `get_reasons()` | Why the entry becomes partial |
+
+`get_transaction()` is:
+
+- `open` for `START TRANSACTION`, `BEGIN`, `COMMIT AND CHAIN`, `ROLLBACK AND CHAIN`, every `XA` statement, and `SET autocommit` to 0, `OFF` or any other value.
+- `close` for `COMMIT`, `ROLLBACK`, and `SET autocommit` to 1 or `ON` in one of six plain session spellings: `autocommit`, `SESSION autocommit`, `LOCAL autocommit`, `@@autocommit`, `@@session.autocommit` and `@@local.autocommit`.
+- `open` for every other `SET` that names `autocommit`: `SET GLOBAL`, `PERSIST` or `PERSIST_ONLY autocommit`, the `@@global.` and `@@persist.` forms, spaces around the `.`, and names in backticks or quotes (MariaDB accepts `@@session.'autocommit'`).
+- null otherwise, including `SAVEPOINT` and `ROLLBACK TO SAVEPOINT`.
+
+When unsure it is `open`. Journal writes then wait, and the closer's `ROLLBACK` does nothing.
+
+Only an update, delete, insert or upsert with no reasons is recorded row by row. Any reason marks the entry partial with exactly those reasons. The classifier produces five:
+
+- `schema`: every schema statement.
+- `transaction`: every transaction control statement.
+- `limit`: an `UPDATE` or `DELETE` with `LIMIT`, `OFFSET n ROWS` or `FETCH FIRST|NEXT n ROWS` (MariaDB), at the end of the statement or inside a subquery of its `WHERE` (see [`LIMIT`](#limit)). The class, table and `WHERE` stay. `ORDER BY` without `LIMIT` adds no reason.
+- `unsupported_statement`: every statement of class `other`.
+- `parse_failure`: a `preg_*` call on the statement failed. The classifier runs none, and a unit test checks that; the reason is kept so that any future pattern has a defined outcome. It never makes a statement count as a read.
+
+A read has no reason.
+
+#### Shapes that are "anything else" in 1.0.0
+
+- `UPDATE` or `DELETE` on more than one table: joins, `UPDATE a, b`, `DELETE t1, t2 FROM`, `DELETE t1 FROM ... JOIN`, `DELETE ... USING`.
+- A table alias, a `database.table` name or a `PARTITION (...)` clause.
+- A `SET` column qualified by anything other than the table itself.
+- `INSERT` without `INTO`, without a column list, with `SET`, with `SELECT`, with more than one row, with a row alias (`AS new`), with `IGNORE` or `DELAYED`, or with a column count that differs from the value count.
+- `INSERT` values that are not plain literals: functions, expressions, `DEFAULT`, `TRUE`, `FALSE`, hex and bit literals, charset introducers such as `_utf8mb4'x'`, and adjacent strings such as `'a' 'b'`.
+- `REPLACE` (see [Upserts](#upserts)).
+- `RETURNING` (MariaDB).
+- A `WHERE` that may select other rows or have a side effect when it runs again (see above), or that contains `UNION`, `INTO`, `FOR`, `LOCK`, `PROCEDURE`, `WINDOW`, `GROUP` or `HAVING` outside parentheses.
+- `SET`, `ON DUPLICATE KEY UPDATE` or `ORDER BY` expressions that call stored functions, sequences or built-ins with side effects, or use `:=` (see above).
+- `SET` statements that do not assign `autocommit`, such as `SET NAMES` and `SET SESSION sql_mode`; a single `@` is a user variable, not `autocommit`.
+- `BEGIN NOT ATOMIC` (a MariaDB compound statement), `WITH ...`, `LOAD DATA`, `HANDLER`, `CALL`, `DO`, `LOCK TABLES`, and every statement that starts with an unknown word or with `(`.
+- An unterminated literal, quoted identifier or comment, unbalanced parentheses, and any text after a `;` other than whitespace and comments.
+- An executable comment (`/*! ... */`, or `/*M! ... */` on MariaDB) anywhere in a statement that is not a read, because the server runs its content.
 
 An unknown statement is never ignored. When in doubt, the entry becomes partial.
 
@@ -190,6 +255,8 @@ The check above catches every case in which the number of rows differs. It canno
 ### Upserts
 
 `INSERT ... ON DUPLICATE KEY UPDATE` is what `add_option()` and `update_option()` produce, so it has to be supported in 1.0.0. The values of the table's unique keys are taken from the `VALUES` list (single-row statements only), and the existing row, if any, is read by those values. Afterwards the row is either new (undo deletes it) or changed (undo restores the before-image). Multi-row upserts make the entry partial in 1.0.0.
+
+`REPLACE` is classified as "anything else" in 1.0.0 and makes the entry partial. It is not an update in place: MySQL deletes every row that collides with the new row on the primary key or on any unique key, which can be more than one row, and then inserts a new row, with a new auto-increment ID when none was given. Restoring it needs a before-image by every unique key of the table and an undo that both deletes the new row and re-inserts the deleted ones. That belongs to the release that adds `REPLACE` (see [roadmap.md](roadmap.md)).
 
 ### Inserts
 

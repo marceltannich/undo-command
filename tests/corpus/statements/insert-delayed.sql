@@ -1,0 +1,1 @@
+INSERT DELAYED INTO wp_posts (post_title) VALUES ('a')

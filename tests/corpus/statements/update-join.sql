@@ -1,0 +1,1 @@
+UPDATE wp_posts JOIN wp_postmeta ON wp_postmeta.post_id = wp_posts.ID SET wp_posts.post_status = 'draft' WHERE wp_postmeta.meta_key = 'x'

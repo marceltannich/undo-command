@@ -1,0 +1,1 @@
+DELETE FROM wp_options WHERE option_name = "a\"b"" WHERE" OR option_name = "its"

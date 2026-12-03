@@ -1,0 +1,12 @@
+{
+	"source": "hand-written",
+	"class": "insert",
+	"table": "wp_posts",
+	"columns": [
+		"post_title"
+	],
+	"values": [
+		null
+	],
+	"reasons": []
+}

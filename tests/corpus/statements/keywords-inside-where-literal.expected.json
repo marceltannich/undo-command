@@ -1,0 +1,7 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_posts",
+	"where": "post_title = 'a LIMIT 1 ORDER BY x; DROP' AND ID > 2",
+	"reasons": []
+}

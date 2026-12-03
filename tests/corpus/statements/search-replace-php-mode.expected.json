@@ -1,0 +1,10 @@
+{
+	"source": "WP-CLI 2.11.0 and 3.0.1, search-replace-command src/Search_Replace_Command.php php_handle_col(), one wpdb::update() per row and column, query reproduced through wpdb::prepare() by tests/corpus/generate-wpdb-statements.php",
+	"class": "update",
+	"table": "wp_options",
+	"where": "`option_id` = '150'",
+	"set_columns": [
+		"option_value"
+	],
+	"reasons": []
+}

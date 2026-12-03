@@ -1,0 +1,1 @@
+RENAME TABLE wp_a TO wp_b

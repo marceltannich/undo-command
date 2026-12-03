@@ -1,0 +1,1 @@
+DELETE FROM wp_postmeta WHERE LOWER(meta_key) = CONCAT('_a', 'b') AND post_id IN (SELECT ID FROM wp_posts WHERE NOT EXISTS (SELECT 1 FROM wp_comments WHERE comment_post_ID = ID AND IFNULL(comment_approved, '') = '1'))

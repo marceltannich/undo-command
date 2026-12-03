@@ -1,0 +1,1 @@
+SET STATEMENT autocommit = 1 FOR UPDATE wp_posts SET post_status = 'draft'

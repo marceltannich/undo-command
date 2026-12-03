@@ -1,0 +1,7 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_posts",
+	"where": "ID = 1 -- first\n OR ID = 2 # second\n OR /* third */ ID = 3",
+	"reasons": []
+}

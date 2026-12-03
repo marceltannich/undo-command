@@ -1,0 +1,1 @@
+BEGIN NOT ATOMIC UPDATE wp_posts SET post_status = 'draft'; END

@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE post_status = 'trash' ORDER BY RAND() LIMIT 5

@@ -1,0 +1,1 @@
+INSERT INTO `wp_posts` (`post_title`, `post_status`, `post_author`, `post_parent`, `menu_order`, `post_content`) VALUES ('Rock \'n\' roll; WHERE 1=1 LIMIT 5', 'draft', 3, NULL, -2, 'Line one\nLine two\r\n	Tabbed \\ backslash')

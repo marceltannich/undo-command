@@ -1,0 +1,1 @@
+INSERT INTO wp_postmeta (post_id, meta_key) VALUES (1, 'a'), (2, 'b')

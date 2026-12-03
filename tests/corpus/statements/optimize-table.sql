@@ -1,0 +1,1 @@
+OPTIMIZE TABLE wp_posts

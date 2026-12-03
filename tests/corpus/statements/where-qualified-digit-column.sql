@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE wp_posts.1col = 5

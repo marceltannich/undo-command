@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE ID > 0.5LIMIT 1

@@ -1,0 +1,1 @@
+UPDATE wp_postmeta SET meta_value = @a.where + 0

@@ -1,0 +1,1 @@
+INSERT INTO `wp_usermeta` (`user_id`, `meta_key`, `meta_value`) VALUES (1, 'nickname', 'a:1:{s:4:\"name\";s:9:\"Zoë 😀\";}')

@@ -1,0 +1,1 @@
+SET @@local.autocommit = 1

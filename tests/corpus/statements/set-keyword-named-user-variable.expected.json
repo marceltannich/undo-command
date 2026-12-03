@@ -1,0 +1,10 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "wp_postmeta",
+	"where": "meta_id = 5",
+	"set_columns": [
+		"meta_value"
+	],
+	"reasons": []
+}

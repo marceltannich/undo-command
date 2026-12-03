@@ -1,0 +1,1 @@
+INSERT INTO wp_postmeta (post_id, meta_key, meta_value) SELECT ID, '_copy', post_title FROM wp_posts

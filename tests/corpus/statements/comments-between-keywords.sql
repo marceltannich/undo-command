@@ -1,0 +1,1 @@
+UPDATE /* a */ wp_posts /* b */ SET /* c */ post_status = 'x' /* d */ WHERE /* e */ ID = 1 /* f */

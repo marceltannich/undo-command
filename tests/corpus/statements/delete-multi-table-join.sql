@@ -1,0 +1,1 @@
+DELETE t1 FROM wp_posts t1 JOIN wp_postmeta t2 ON t1.ID = t2.post_id WHERE t2.meta_key = 'x'

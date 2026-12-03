@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_title = "it\"s WHERE ID = 2" WHERE ID = 1

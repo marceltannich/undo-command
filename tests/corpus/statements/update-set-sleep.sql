@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_title = IF(SLEEP(1), 'a', 'b') WHERE ID = 1

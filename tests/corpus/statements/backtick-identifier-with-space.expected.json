@@ -1,0 +1,10 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "my table",
+	"where": "`the id` = 2",
+	"set_columns": [
+		"my col"
+	],
+	"reasons": []
+}

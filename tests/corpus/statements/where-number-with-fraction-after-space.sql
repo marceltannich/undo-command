@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE menu_order > 1 .5

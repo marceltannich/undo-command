@@ -1,0 +1,1 @@
+INSERT INTO wp_options (option_name) VALUES ('a') ON UPDATE option_value = 2

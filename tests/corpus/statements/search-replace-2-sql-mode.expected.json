@@ -1,0 +1,9 @@
+{
+	"source": "SQL template copied from search-replace-command src/Search_Replace_Command.php sql_handle_col(), WP-CLI 2.11.0 Phar, escaped through wpdb::prepare() by tests/corpus/generate-wpdb-statements.php",
+	"class": "update",
+	"table": "wp_posts",
+	"set_columns": [
+		"post_content"
+	],
+	"reasons": []
+}

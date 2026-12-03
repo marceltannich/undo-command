@@ -1,0 +1,1 @@
+INSERT wp_posts (post_title) VALUES ('a')

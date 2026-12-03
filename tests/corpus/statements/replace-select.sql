@@ -1,0 +1,1 @@
+REPLACE wp_options SELECT * FROM wp_options_backup

@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_status = 'draft' WHERE post_type = 'post' ORDER BY post_date DESC LIMIT 10

@@ -1,0 +1,1 @@
+UPDATE `wp_posts` SET `post_title` = 'Grüße aus München', `post_status` = 'publish' WHERE `ID` = 42 AND `post_parent` IS NULL

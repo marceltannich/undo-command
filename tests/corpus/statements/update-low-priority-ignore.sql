@@ -1,0 +1,1 @@
+UPDATE LOW_PRIORITY IGNORE wp_posts SET post_status = 'draft' WHERE ID = 1

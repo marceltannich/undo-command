@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE (@n := @n + 1) <= 3

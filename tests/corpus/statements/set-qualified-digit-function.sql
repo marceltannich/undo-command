@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_title = x.1UPPER(post_title) WHERE ID = 1

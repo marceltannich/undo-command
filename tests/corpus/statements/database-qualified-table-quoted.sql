@@ -1,0 +1,1 @@
+DELETE FROM `wordpress`.`wp_posts` WHERE ID = 1

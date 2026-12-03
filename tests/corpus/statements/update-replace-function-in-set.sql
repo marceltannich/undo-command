@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_content = REPLACE(post_content, 'a', 'b') WHERE ID = 1

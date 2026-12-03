@@ -1,0 +1,1 @@
+/*!50000 DELETE FROM wp_posts */ SELECT 1

@@ -1,0 +1,1 @@
+INSERT INTO wp_options (option_name, option_value) VALUES ('counter', '1') ON DUPLICATE KEY UPDATE option_value = option_value + 1, wp_options.autoload = 'off'

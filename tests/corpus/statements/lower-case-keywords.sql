@@ -1,0 +1,1 @@
+update wp_posts set post_status = 'draft' where ID = 7

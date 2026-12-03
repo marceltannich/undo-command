@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_title = 'abc WHERE ID = 1

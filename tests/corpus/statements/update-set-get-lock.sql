@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_title = GET_LOCK('x', 1) WHERE ID = 1

@@ -1,0 +1,1 @@
+UPDATE `wp_options` SET `option_value` = 'a:4:{s:5:\"title\";s:13:\"It\'s \"quoted\"\";s:4:\"city\";s:7:\"Genève\";s:5:\"emoji\";s:4:\"😀\";s:4:\"path\";s:7:\"C:\\temp\";}' WHERE `option_id` = '150'

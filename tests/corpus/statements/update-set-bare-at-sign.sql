@@ -1,0 +1,1 @@
+UPDATE wp_posts SET menu_order = @ WHERE ID = 1

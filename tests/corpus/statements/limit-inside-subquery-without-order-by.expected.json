@@ -1,0 +1,9 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_postmeta",
+	"where": "post_id IN (SELECT ID FROM (SELECT ID FROM wp_posts LIMIT 5) AS x)",
+	"reasons": [
+		"limit"
+	]
+}

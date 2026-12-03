@@ -1,0 +1,1 @@
+INSERT INTO wp_postmeta (wp_postmeta.post_id) VALUES (1)

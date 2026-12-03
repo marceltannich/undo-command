@@ -1,0 +1,1 @@
+LOCK TABLES wp_posts WRITE

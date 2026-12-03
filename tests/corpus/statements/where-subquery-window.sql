@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE ID IN (SELECT post_id FROM wp_postmeta WINDOW w AS (ORDER BY meta_id))

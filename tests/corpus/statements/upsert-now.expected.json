@@ -1,0 +1,17 @@
+{
+	"source": "hand-written",
+	"class": "upsert",
+	"table": "wp_options",
+	"columns": [
+		"option_name",
+		"option_value"
+	],
+	"values": [
+		"a",
+		"1"
+	],
+	"set_columns": [
+		"option_value"
+	],
+	"reasons": []
+}

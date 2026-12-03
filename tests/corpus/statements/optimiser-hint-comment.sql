@@ -1,0 +1,1 @@
+UPDATE /*+ NO_RANGE_OPTIMIZATION(wp_posts) */ wp_posts SET post_status = 'draft' WHERE ID = 1

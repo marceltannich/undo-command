@@ -1,0 +1,1 @@
+SET @@persist.autocommit = 1

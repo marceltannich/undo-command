@@ -1,0 +1,1 @@
+INSERT INTO wp_postmeta (a, b, c) VALUES ('\0\b\Z\%\_\x\n\r\t\\', "say \"hi\" and ''ok'' and """, '')

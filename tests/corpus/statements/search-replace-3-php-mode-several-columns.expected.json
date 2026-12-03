@@ -1,0 +1,12 @@
+{
+	"source": "hand-written: one UPDATE per row with several SET columns, the PHP-mode shape described for WP-CLI 3.x search-replace. The search-replace-command in the WP-CLI 3.0.1 Phar still issues one wpdb::update() per column, see search-replace-php-mode",
+	"class": "update",
+	"table": "wp_posts",
+	"where": "`ID` = 5",
+	"set_columns": [
+		"post_content",
+		"post_excerpt",
+		"guid"
+	],
+	"reasons": []
+}

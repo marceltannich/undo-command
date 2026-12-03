@@ -1,0 +1,7 @@
+{
+	"source": "hand-written; MySQL 8.0 and MariaDB 10.6 treat -- followed by a control character (here 0x01) as a comment and delete one row",
+	"class": "delete",
+	"table": "wp_posts",
+	"where": "ID = 1",
+	"reasons": []
+}

@@ -1,0 +1,1 @@
+CALL example_procedure(1)

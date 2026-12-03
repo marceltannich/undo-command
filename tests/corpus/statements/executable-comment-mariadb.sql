@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE ID = 1 /*M!100100 OR 1 = 1 */

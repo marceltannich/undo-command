@@ -1,0 +1,1 @@
+DELETE wp_posts, wp_postmeta FROM wp_posts JOIN wp_postmeta ON wp_postmeta.post_id = wp_posts.ID WHERE wp_posts.ID = 1

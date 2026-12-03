@@ -1,0 +1,7 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_options",
+	"where": "option_name = \"a\\\"b\"\" WHERE\" OR option_name = \"its\"",
+	"reasons": []
+}

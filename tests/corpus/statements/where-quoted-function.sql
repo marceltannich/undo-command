@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE `example_function`(ID) = 1

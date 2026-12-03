@@ -1,0 +1,10 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "wp`odd",
+	"where": "`x``y` = 1",
+	"set_columns": [
+		"a`b"
+	],
+	"reasons": []
+}

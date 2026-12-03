@@ -1,0 +1,10 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "wp_posts",
+	"where": "post_name = 'don''t LIMIT 1'",
+	"set_columns": [
+		"post_title"
+	],
+	"reasons": []
+}

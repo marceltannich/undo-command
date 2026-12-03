@@ -1,0 +1,1 @@
+UPDATE wp_posts SET menu_order = 5 WHERE ID IN (SELECT ID FROM (SELECT ID FROM wp_posts ORDER BY post_date DESC FETCH FIRST 1 ROWS ONLY) d)

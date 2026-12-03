@@ -1,0 +1,1 @@
+INSERT INTO wp_posts (post_title, post_date) VALUES ('a', NOW())

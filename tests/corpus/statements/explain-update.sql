@@ -1,0 +1,1 @@
+EXPLAIN UPDATE wp_posts SET post_status = 'x'

@@ -1,0 +1,1 @@
+explain /* x */ analyze SELECT * FROM wp_posts

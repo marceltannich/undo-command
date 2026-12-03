@@ -1,0 +1,1 @@
+DELETE FROM wp_postmeta WHERE post_id IN (SELECT ID FROM wp_posts WHERE post_date < NOW())

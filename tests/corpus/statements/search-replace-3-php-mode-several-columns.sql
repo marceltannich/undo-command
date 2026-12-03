@@ -1,0 +1,1 @@
+UPDATE `wp_posts` SET `post_content` = 'See https://example.com/a', `post_excerpt` = 'https://example.com/b', `guid` = 'https://example.com/?p=5' WHERE `ID` = 5

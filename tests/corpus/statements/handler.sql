@@ -1,0 +1,1 @@
+HANDLER wp_posts OPEN

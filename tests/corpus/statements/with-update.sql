@@ -1,0 +1,1 @@
+WITH ids AS (SELECT ID FROM wp_posts) UPDATE wp_posts SET post_status = 'draft' WHERE ID IN (SELECT ID FROM ids)

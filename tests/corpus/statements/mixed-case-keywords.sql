@@ -1,0 +1,1 @@
+DeLeTe FrOm wp_posts WhErE ID = 7 oRdEr By ID

@@ -1,0 +1,1 @@
+UPDATE wp_posts SET menu_order = menu_order + 1 WHERE post_parent = 9 ORDER BY menu_order DESC

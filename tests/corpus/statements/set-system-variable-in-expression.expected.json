@@ -1,0 +1,10 @@
+{
+	"source": "hand-written",
+	"class": "update",
+	"table": "wp_options",
+	"where": "option_id = 5",
+	"set_columns": [
+		"option_value"
+	],
+	"reasons": []
+}

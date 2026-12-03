@@ -1,0 +1,1 @@
+SET PERSIST_ONLY autocommit = 1

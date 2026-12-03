@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE ID = NEXT VALUE FOR example_sequence

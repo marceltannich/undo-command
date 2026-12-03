@@ -1,0 +1,1 @@
+UPDATE wp_posts SET comment_count = (SELECT COUNT(*) FROM wp_comments WHERE comment_post_ID = 4 ORDER BY 1 LIMIT 1), post_title = CONCAT('a', ',', 'b') WHERE ID = 4

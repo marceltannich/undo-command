@@ -1,0 +1,7 @@
+{
+	"source": "hand-written",
+	"class": "delete",
+	"table": "wp_postmeta",
+	"where": "post_id IN (SELECT post_id FROM wp_postmeta GROUP BY post_id HAVING COUNT(*) > 1)",
+	"reasons": []
+}

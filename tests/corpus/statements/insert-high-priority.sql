@@ -1,0 +1,1 @@
+insert high_priority into `wp_posts` (`post_title`) values (NULL)
