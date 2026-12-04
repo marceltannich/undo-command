@@ -16,19 +16,31 @@ Following the WP-CLI philosophy of "decisions, not options", 1.0.0 has as few op
 
 ## wp undo enable
 
-Turns recording on for the current site. Creates the journal tables and stores the setting in the site's database, so it applies to everyone who runs WP-CLI against this site with the package installed. Refuses on multisite in 1.0.0.
+Turns recording on for the current site. Creates the journal tables and stores the setting in the site's database, so it applies to everyone who runs WP-CLI against this site with the package installed. Running it again is safe and recreates journal tables that are missing.
+
+Refuses, and changes nothing, on multisite, on databases other than MySQL and MariaDB, such as SQLite, and when a table with a journal table's name exists but does not have the journal's structure. It never alters, renames or drops an existing table.
 
 ```
 wp undo enable
 ```
 
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Recording is on, or was already on |
+| 1 | Refused, or the journal tables could not be created or checked, or the setting could not be stored. The setting is left as it was |
+
 ## wp undo disable
 
-Turns recording off. The journal is kept; delete it with `wp undo prune --all`.
+Turns recording off for the current site. The journal tables and their entries are kept.
 
 ```
 wp undo disable [--yes]
 ```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Recording is off, or was already off |
+| 1 | The setting could not be deleted; recording is still on |
 
 ## wp undo list
 

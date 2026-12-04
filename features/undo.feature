@@ -1,6 +1,6 @@
-Feature: The undo namespace exists, records nothing, undoes nothing and changes nothing
+Feature: The undo command has only enable and disable, records nothing and undoes nothing
 
-  Scenario: wp help says that this version records nothing and lists no subcommands
+  Scenario: wp help says that this version records nothing and lists only enable and disable
     Given an empty directory
 
     When I run `wp help`
@@ -18,7 +18,7 @@ Feature: The undo namespace exists, records nothing, undoes nothing and changes 
       """
       This version records nothing and cannot undo anything
       """
-    And STDOUT should not match /SUBCOMMANDS\s*\n {2}\S/
+    And STDOUT should match /SUBCOMMANDS\n\n  disable +Turns recording off for the current site\.\n  enable +Turns recording on for the current site\.\n\n/
     And STDERR should be empty
 
   Scenario: Undo subcommands from the docs do not exist, fail and leave the data alone
@@ -55,9 +55,10 @@ Feature: The undo namespace exists, records nothing, undoes nothing and changes 
       """
 
   # The package is part of the test install, so the baseline is taken with it
-  # loaded (`--skip-packages` does not unload it). What this proves is that the
-  # undo namespace and a read-only command write nothing.
-  Scenario: wp help undo, wp undo and a read-only command change no table and create none
+  # loaded (`--skip-packages` does not unload it). What this proves is that,
+  # before `wp undo enable`, the undo command, `wp undo disable` and a
+  # read-only command write nothing and create no journal table.
+  Scenario: Before wp undo enable, wp undo commands and a read-only command change no table and create none
     Given a WP install
 
     When I run `wp db tables --all-tables --format=csv`
@@ -68,6 +69,7 @@ Feature: The undo namespace exists, records nothing, undoes nothing and changes 
 
     When I run `wp help undo`
     And I try `wp undo`
+    And I run `echo n | wp undo disable`
     And I run `wp option get siteurl`
     Then STDOUT should be:
       """
@@ -85,3 +87,6 @@ Feature: The undo namespace exists, records nothing, undoes nothing and changes 
       """
       {TABLES}
       """
+
+    When I run `wp db query "SHOW TABLES LIKE 'wp_undo%'" --skip-column-names`
+    Then STDOUT should be empty

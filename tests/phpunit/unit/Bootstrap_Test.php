@@ -109,13 +109,13 @@ final class Bootstrap_Test extends TestCase {
 		$this->assertSame( array( $this->bootstrap_file() ), $result['new_files'] );
 	}
 
-	public function test_registers_only_the_undo_namespace_once_when_loaded_twice() {
+	public function test_registers_only_the_undo_command_once_when_loaded_twice() {
 		$result = $this->run_under_stand_in_wp_cli( 'require $argv[1]; require $argv[1];', array( $this->bootstrap_file() ) );
 
 		$this->assertSame(
-			array( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Undo_Namespace' ) ),
+			array( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Command' ) ),
 			$result['calls'],
-			'The bootstrap must register the undo namespace once and no other command, hook, filter or message.'
+			'The bootstrap must register the undo command once and no other command, hook, filter or message.'
 		);
 		$this->assertSame( '', $result['printed'] );
 	}
@@ -123,8 +123,8 @@ final class Bootstrap_Test extends TestCase {
 	public function test_loads_only_its_own_files_and_resolves_only_its_own_classes() {
 		$body = 'require $argv[1];'
 			. '$result = array('
-			. '  class_exists( "Tannich\\\\Undo_Command\\\\Undo_Namespace" ),'
-			. '  class_exists( "Tannich\\\\Undo_CommandX\\\\Undo_Namespace" ),'
+			. '  class_exists( "Tannich\\\\Undo_Command\\\\Command" ),'
+			. '  class_exists( "Tannich\\\\Undo_CommandX\\\\Command" ),'
 			. '  class_exists( "Tannich\\\\Undo_Command\\\\Missing_Class" ),'
 			. ');';
 
@@ -132,7 +132,7 @@ final class Bootstrap_Test extends TestCase {
 
 		$this->assertSame( array( true, false, false ), $result['result'] );
 		$this->assertSame(
-			array( $this->bootstrap_file(), dirname( __DIR__, 3 ) . '/src/Undo_Namespace.php' ),
+			array( $this->bootstrap_file(), dirname( __DIR__, 3 ) . '/src/Command.php' ),
 			$result['new_files'],
 			'The bootstrap must not load the development dependencies (other WP-CLI commands, PHPUnit) into the WP-CLI process.'
 		);
@@ -155,7 +155,7 @@ final class Bootstrap_Test extends TestCase {
 
 		$calls = $result['calls'];
 		$this->assertCount( 2, $calls, 'The second copy must register nothing.' );
-		$this->assertSame( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Undo_Namespace' ), $calls[0] );
+		$this->assertSame( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Command' ), $calls[0] );
 		$this->assertSame( 'debug', $calls[1][0] );
 		$this->assertSame( 'undo', $calls[1][2] );
 		$this->assertStringContainsString( $second_copy, $calls[1][1] );
@@ -177,6 +177,6 @@ final class Bootstrap_Test extends TestCase {
 
 		$calls = $this->run_php( $code, array( $this->bootstrap_file() ) );
 
-		$this->assertSame( array( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Undo_Namespace' ) ), $calls );
+		$this->assertSame( array( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Command' ) ), $calls );
 	}
 }

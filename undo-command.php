@@ -1,6 +1,6 @@
 <?php
 /**
- * Package bootstrap: registers the undo command namespace with WP-CLI.
+ * Package bootstrap: registers the undo command with WP-CLI.
  *
  * Composer loads this file on every request that uses the autoloader, including
  * test runs, so it must do nothing outside a WP-CLI process.
@@ -13,7 +13,7 @@ if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
 }
 
 // The file can be loaded twice in one process, for example through Composer's
-// `autoload.files` and through `--require`. WP-CLI must see the namespace once,
+// `autoload.files` and through `--require`. WP-CLI must see the command once,
 // so the first copy wins. A second copy from another path (a clone next to an
 // installed package) may be a different version, so `--debug` names both.
 if ( defined( 'UNDO_COMMAND_LOADED' ) ) {
@@ -46,4 +46,4 @@ spl_autoload_register(
 	}
 );
 
-WP_CLI::add_command( 'undo', Tannich\Undo_Command\Undo_Namespace::class );
+WP_CLI::add_command( 'undo', Tannich\Undo_Command\Command::class );

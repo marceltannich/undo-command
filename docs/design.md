@@ -25,7 +25,7 @@ This document describes the full design, so that 1.0.0 does not block later step
 - Replacing backups. `wp undo` covers mistakes made with WP-CLI in the last days, not disasters.
 - Recording changes made in the browser, by cron or by other processes. Only the WP-CLI process that runs the command is recorded.
 - Point-in-time recovery of a whole site.
-- SQLite. The SQLite integration translates queries, and the statement handling below assumes MySQL syntax. It may be added later.
+- SQLite. The SQLite integration translates queries, and the statement handling below assumes MySQL syntax. `wp undo enable` refuses on it (see [Whether](#whether)). It may be added later.
 
 ## Overview
 
@@ -119,6 +119,13 @@ Recording is opt-in per site and then always on:
 - `wp undo enable` stores the option `undo_command_enabled` in the site's database. On multisite it is a network option, because the journal is shared by the network. Storing it in the database, not in a file on one machine, means every person, script and agent that runs WP-CLI against the site is recorded, as long as the package is installed where they run it.
 - `WP_CLI_UNDO=0` in the environment, or in the `env` section of a `wp-cli.yml` (read from the runner's extra config, as WP-CLI does for `WP_CLI_AUTOCORRECT`), skips one invocation or one project.
 - Without `enable`, the package registers no filter at all. The only work left is the idle shutdown closer.
+
+In 1.0.0:
+
+- `wp undo enable` first checks that it can work on this site, then creates the journal tables (see [The journal](#the-journal)), checks that both match the definition, and only then stores the option. If any step fails, the option is left as it was. Running it again is safe: it creates a missing table, leaves a matching one alone, refuses a table that does not match, and reports that recording was already on.
+- It refuses, with exit code 1 and before it creates anything, on multisite (`is_multisite()`) and on any database connection that is not MySQL or MariaDB. The test is positive: `$wpdb->dbh` must be a `mysqli` object. Core's `wpdb` passes it. Drop-ins that keep a `mysqli` connection in `$wpdb->dbh` should pass it too; no drop-in other than SQLite is tested. The SQLite Database Integration drop-in does not pass it. When the drop-in is recognised (the constant `DATABASE_TYPE` or `DB_ENGINE` set to `sqlite`, or `$wpdb` an instance of `WP_SQLite_DB`), the error names SQLite. The check runs inside WordPress and uses no WP-CLI helper, so it is the same on WP-CLI 2.8 and 3.
+- The option `undo_command_enabled` holds the string `1` and is not autoloaded. Recording is on only when the option exists with exactly that value. `enable` replaces any other value with `1`. If the value `1` was set by hand and is autoloaded (as `wp option update` does), `enable` turns autoload off with one `UPDATE` and never deletes the option, so recording is not off for a moment.
+- `wp undo disable` asks for confirmation, then deletes the option. The journal tables and their rows stay. When recording is already off, it says so, asks nothing and exits 0; it does not refuse on multisite.
 
 Queries that do not go through `$wpdb` are invisible: `wp db query` and `wp db import` run the `mysql` binary, and a plugin that opens its own `mysqli` connection bypasses `$wpdb` too. The first case is handled by printing a notice (see [Commands that bypass `$wpdb`](#commands-that-bypass-wpdb)). The second cannot be detected and is documented.
 
@@ -320,7 +327,26 @@ It never blocks the command.
 
 ## The journal
 
-Two tables, created with `dbDelta()` the first time a command writes. On multisite they use the base prefix and a `blog_id` column, so one journal covers the network.
+Two tables, created by `wp undo enable`, never during a recorded command. A `CREATE TABLE` in the middle of a command would commit any transaction the command has open, and the first entry would depend on the user having the right to create tables at that moment. On multisite they use the base prefix and a `blog_id` column, so one journal covers the network. The comments in the definition below are documentation and are not sent to the server.
+
+`enable` does not use `dbDelta()`. On a table that already exists under a journal name, `dbDelta()` alters it to fit: it shortened a `varchar(255)` column to `varchar(20)` and cut the data when strict mode was off, and it accepted a view, a table without `AUTO_INCREMENT`, a different primary key and a MyISAM table. Instead, `enable` works in three steps:
+
+1. **Inspect.** For each journal table that exists, it reads the structure from `information_schema` and compares it with the definition below:
+   - `TABLE_TYPE` is `BASE TABLE` and `ENGINE` is `InnoDB`.
+   - The same columns in the same order, with the same type, nullability and default. Integer display widths are ignored, so `bigint(20) unsigned` equals `bigint unsigned`. A `text` column may also be `mediumtext` or `longtext`: converting a table to utf8mb4 widens `text` so that it still holds as many characters. Every other type must match exactly. Defaults are read as each server writes them: MariaDB quotes string defaults and writes a missing default as the text `NULL`, MySQL returns SQL `NULL` for a missing default, so a string default `'NULL'` is a difference on both.
+   - `EXTRA` is `auto_increment` on `id` and empty everywhere else. Anything else changes how a journal write behaves and is a difference: `ON UPDATE`, generated columns, invisible columns and expression defaults.
+   - The same primary key and secondary keys with the same names, uniqueness and column order.
+   - No CHECK constraint, no foreign key from the table or from another table to it, and no trigger on it.
+
+   Extra columns or keys are a difference. Character set and collation are not compared. If any table differs, `enable` stops with exit code 1 before it creates anything, names the table and the first difference, and leaves the option as it was. It never alters, renames or drops an existing table. A table prefix that makes a journal table name longer than 64 characters is also refused with exit code 1, before anything is read or created. If a query against `information_schema` fails, `enable` stops with exit code 1, names the table and the database error, and does not treat the failure as "no such table" or "no trigger". `information_schema` only shows what the WordPress database user may see, so triggers and constraints that this user has no privilege to see are not detected.
+2. **Create.** Each missing table is created with `CREATE TABLE IF NOT EXISTS ... ENGINE=InnoDB` and `$wpdb->get_charset_collate()`. Table names go through `Statement::quote_identifier()`.
+3. **Verify.** Both tables are inspected again as in step 1. This catches a server that substituted another engine for InnoDB, and a second process that created a table at the same moment. Only then is the option stored. If this step fails, a table created in step 2 stays as it is, and the option is left as it was.
+
+Table names are matched as the server matches them: exactly when `lower_case_table_names` is 0, without regard to case when it is 1 or 2. If more than one table matches a journal name, `enable` refuses.
+
+If the option says recording is on but a journal table is missing (a database imported from another site, a table dropped by hand, the option set with `wp option update`), the recorder does not create it. It prints a warning that names `wp undo enable`, records nothing for that command, and never stops it.
+
+1.0.0 stores no schema version. A release that changes the schema adds a version option then; a missing version option means the 1.0.0 schema.
 
 ```sql
 CREATE TABLE {base_prefix}undo_entries (
@@ -374,7 +400,7 @@ Fixed defaults, not settings ("decisions, not options"):
 | Entries are kept for | 30 days |
 | Size limit per entry | 256 MB of compressed rows |
 
-A site that needs other values uses the `undo_command_limits` filter. There are no constants.
+1.0.0 has no filter and no constant to change them. Filters for the fixed values are on the [roadmap](roadmap.md) for a later release, if there is demand.
 
 Pruning runs when a new entry is closed, never during a command. When an entry reaches the size limit, recording stops for the rest of the command, a warning is printed once, and the entry is marked partial with the reason `size_limit`. The command itself is never stopped: stopping a search-replace halfway would leave the site in a worse state than finishing it.
 

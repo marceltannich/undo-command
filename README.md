@@ -68,6 +68,7 @@ Being clear about this matters more than any feature.
 - **Scheduled events, after WP-Cron has run.** The `cron` option, which holds all scheduled events, is recorded. WP-Cron rewrites it every time it runs, often within minutes to an hour, and from then on an undo of an entry that changed scheduled events stops with a conflict. If WP-Cron ran while the command itself was running, the entry is marked partial straight away.
 - **Commands that were killed.** If a command is stopped by Ctrl+C, `kill` or a timeout that sends a signal, the writes it made until then stay in the database and its entry is never closed. Such an entry cannot be undone. Commands that end with an error or a PHP fatal error are closed normally.
 - **Multisite.** 1.0.0 supports single sites only; `wp undo enable` refuses on a network.
+- **SQLite.** 1.0.0 supports MySQL and MariaDB only; `wp undo enable` refuses on a site that uses SQLite, or any other database that WordPress does not reach through PHP's `mysqli` extension.
 - **Very large commands.** Above the size limit (256 MB of recorded rows) recording stops, you get a warning, and the entry is marked partial. For a full-site search-replace on a large database, take a `wp db export` as well.
 
 A partial entry can still be inspected with `wp undo show`, but 1.0.0 does not restore it, so you never get half an undo by accident.
@@ -126,7 +127,7 @@ The journal lives in the same database as the data it copies, so it is not expos
 
 ## Development
 
-The package skeleton and the test setup exist: Composer configuration, coding standards, the `wp undo` namespace, unit, integration and Behat suites, and a CI workflow. Nothing is recorded yet, and `wp help undo` says so.
+The package skeleton and the test setup exist: Composer configuration, coding standards, `wp undo enable` and `wp undo disable`, unit, integration and Behat suites, and a CI workflow. Nothing is recorded yet: `wp help undo` says so, and `wp undo enable` ends with the warning `This version records nothing yet.`
 
 To run the tests on your machine, follow [Running the tests locally](docs/testing.md#running-the-tests-locally). Coding standards, test strategy and CI are described in [docs/testing.md](docs/testing.md), and the conventions for contributors and coding agents are in [AGENTS.md](AGENTS.md).
 

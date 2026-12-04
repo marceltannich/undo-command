@@ -14,20 +14,22 @@ A WP-CLI package (`composer type: wp-cli-package`) that records every database w
 - **Never store secrets in readable form.** Command-line arguments that look like passwords, keys or tokens are masked before they reach the journal.
 - **Never claim in docs or output that something can be undone unless a test proves it.**
 
-## Structure (planned)
+## Structure
+
+Files marked "planned" do not exist yet.
 
 ```
-undo-command.php              Package bootstrap: registers commands and hooks
+undo-command.php              Package bootstrap: registers the undo command (hooks planned)
 src/
-  Command.php                 wp undo list|show|last|revert|prune|status
-  Recorder.php                Starts recording in before_run_command, closes the entry on shutdown
+  Command.php                 wp undo enable|disable (list|show|last|revert|prune|status planned)
+  Journal.php                 The only class that reads and writes the journal tables; creates and checks them
   Statement.php               Classification, literal masking, WHERE and SET extraction
-  Before_Image.php            Reads rows before a write
-  Journal.php                 The only class that reads and writes the journal tables
-  Conflicts.php               Compares current rows with recorded after-images
-  Restorer.php                Applies an undo
-  Retention.php               Pruning and size limits
-  Bypass_Notice.php           Notices for wp db commands
+  Recorder.php                Planned: starts recording in before_run_command, closes the entry on shutdown
+  Before_Image.php            Planned: reads rows before a write
+  Conflicts.php               Planned: compares current rows with recorded after-images
+  Restorer.php                Planned: applies an undo
+  Retention.php               Planned: pruning and size limits
+  Bypass_Notice.php           Planned: notices for wp db commands
 tests/
   corpus/statements/          SQL statements and their expected classification
   phpunit/unit/               No database
