@@ -54,7 +54,7 @@ Default fields: `id`, `time`, `command`, `rows`, `status`. Also available: `tabl
 
 | Status | Meaning |
 | --- | --- |
-| `recording` | The command is still running, or its process ended without closing the entry (Ctrl+C, a killed process). Never restored. |
+| `recording` | The command is still running, or its process ended without closing the entry (Ctrl+C, a killed process, or on WP-CLI 3 a PHP fatal error in a terminal). Never restored. |
 | `ready` | Complete. Can be undone. |
 | `partial` | Something was not recorded; `wp undo show` lists the reasons. Never restored in 1.0.0. |
 | `undone` | Already undone. |
@@ -62,7 +62,7 @@ Default fields: `id`, `time`, `command`, `rows`, `status`. Also available: `tabl
 
 ## wp undo show
 
-Shows what one entry changed, per table: rows updated, deleted and inserted, writes that were excluded, and the reasons an entry is partial: `size_limit`, `limit` (`UPDATE` or `DELETE` with `LIMIT`), `rows_mismatch` (the database changed a different number of rows than were read before), `cron_changed_during_command`, `transaction`, `parse_failure`, or an unsupported statement.
+Shows what one entry changed, per table: rows updated, deleted and inserted, writes that were excluded, and the reasons an entry is partial: `size_limit`, `limit` (`UPDATE` or `DELETE` with `LIMIT`), `rows_mismatch` (the database changed a different number of rows than were read before), `cron_changed_during_command`, `transaction`, `parse_failure`, `bypass_command` (a `wp db` command that sends SQL past the recorder ran inside the recorded process), or an unsupported statement.
 
 ```
 wp undo show <id> [--format=<format>]

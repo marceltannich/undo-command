@@ -1,6 +1,6 @@
 # Design
 
-This document describes how `wp undo` records and reverts database changes, and why it works this way. It is written before the code. Where an assumption has not been verified yet, it is marked **[verify]** and listed again under [Open questions](#open-questions). The assumptions that matter for 1.0.0 were checked with experiments against MySQL 8.0.37 and MariaDB 10.6.28, WordPress 7.1 and WP-CLI 2.12; their results are described in the sections they affect.
+This document describes how `wp undo` records and reverts database changes, and why it works this way. It is written before the code. Where an assumption has not been verified yet, it is marked **[verify]** and listed again under [Open questions](#open-questions). The assumptions that matter for 1.0.0 were checked with experiments against MySQL 8.0.37 and MariaDB 10.6.28, WordPress 7.1 and WP-CLI 2.12; their results are described in the sections they affect. The lifecycle experiments (start, close, `wp eval`, cron) and the `wp db` commands were checked again on WP-CLI 3.0.1 with MySQL 8.0.37.
 
 ## Scope of 1.0.0
 
@@ -72,7 +72,7 @@ This is an established place for exactly this job, not a trick:
 
 Recording starts in WP-CLI's `after_wp_load` hook, which `Runner::load_wordpress()` fires once WordPress has loaded, after `init` and `wp_loaded`. At that point `$wpdb` exists, and queries made while WordPress loaded (plugins writing options on `init`, for example) are behind us and not recorded.
 
-`after_wp_load` is used instead of `before_run_command` because of `wp eval` and `wp eval-file`. They are declared `@when before_wp_load` and load WordPress inside the command. For them, `before_run_command` fires before `$wpdb` exists, so a recorder that starts there records nothing, while `after_wp_load` fires afterwards and before the code they run. For every other command that loads WordPress, `after_wp_load` fires before `before_run_command`, so nothing is lost by the change. Commands that never load WordPress, such as `wp db query`, never reach `after_wp_load` and are not recorded.
+`after_wp_load` is used instead of `before_run_command` because of `wp eval` and `wp eval-file`. They are declared `@when before_wp_load` and load WordPress inside the command. For them, `before_run_command` fires before `$wpdb` exists, so a recorder that starts there records nothing, while `after_wp_load` fires afterwards and before the code they run. For every other command that loads WordPress, `after_wp_load` fires before `before_run_command`, so nothing is lost by the change. Commands that never load WordPress, such as `wp db query`, never reach `after_wp_load` and are not recorded. This order is the same on WP-CLI 2.12 and 3.0.1.
 
 #### One recording per process
 
@@ -90,13 +90,18 @@ Journal writes share the connection with the command. While a transaction that t
 
 The entry is closed in a shutdown function, not in an `after_invoke` hook: WP-CLI only offers `after_invoke:<command name>`, there is no generic variant, and a command that ends with `WP_CLI::error()` or `WP_CLI::halt()` exits without reaching it.
 
-A shutdown function registered when recording starts runs and can still use `$wpdb` after a normal end, `WP_CLI::error()` (exit code 1), `exit(0)`, `exit(3)`, `WP_CLI::halt(4)`, `wp_die()`, an unknown subcommand and a nested `runcommand()`. It does not run after a PHP fatal error: an undefined function, an uncaught exception, memory exhaustion. WordPress registers its fatal error handler earlier, while it loads; that handler ends in `wp_die()`, WP-CLI turns that into `WP_CLI::error()`, which calls `exit`, and `exit` inside a shutdown function stops every shutdown function after it.
+A shutdown function registered when recording starts runs and can still use `$wpdb` after a normal end, `WP_CLI::error()` (exit code 1), `exit(0)`, `exit(3)`, `WP_CLI::halt(4)`, `wp_die()`, an unknown subcommand and a nested `runcommand()`. It does not run after a PHP fatal error. Which errors are fatal depends on the WP-CLI version:
+
+- On WP-CLI 2.x: an uncaught `Error` (such as an undefined function), an uncaught exception, and memory exhaustion. WP-CLI 2.12 catches only `WP_CLI\Exception`.
+- On WP-CLI 3: an uncaught `Error` and memory exhaustion. WP-CLI 3 catches every `\Exception` in `Runner::run_command()` and turns it into `WP_CLI::error()` with exit code 1, so the closer runs as after any other error.
+
+WordPress registers its fatal error handler earlier, while it loads; that handler ends in `wp_die()`, WP-CLI turns that into `WP_CLI::error()`, which calls `exit`, and `exit` inside a shutdown function stops every shutdown function after it.
 
 So the closer is registered when the package file loads, before WordPress, and defers itself:
 
 - On shutdown, it checks `error_get_last()`. After a fatal error it closes the entry at once, before the WordPress handler runs. WordPress's `shutdown` action does not run in that case either, so nothing is missed.
 - Otherwise it registers itself again, which puts it at the end of the queue, after WordPress's `shutdown` action. Writes made in that action are recorded; WordPress 6.9 and newer runs `_wp_cron()` there.
-- After memory exhaustion it raises `memory_limit` by a fixed margin to finish its work, and sets the original value back before it returns. Without the reset, the exit code changed from 255 to 1.
+- After memory exhaustion it raises `memory_limit` by a fixed margin to finish its work, and sets the original value back before it returns. On WP-CLI 2.12 both are needed: without the reset, the exit code changed from 255 to 1. On WP-CLI 3.0.1 the process exits with code 1 after memory exhaustion with and without the package, and the closer finished without the raise in the experiment. That was observed, not guaranteed, so the closer raises and resets the limit on every version.
 - If the command left a transaction open (a `START TRANSACTION`, `BEGIN` or `SET autocommit = 0` without a matching `COMMIT` or `ROLLBACK`), the closer sends `ROLLBACK` and drops the rows recorded since the transaction started, then writes to the journal. Without this, the journal write becomes part of the open transaction and is rolled back with it when the connection closes. For the user's data the outcome is the same as without the package: MySQL rolls back an open transaction when the connection closes.
 - It never calls `exit`, so it neither stops other shutdown functions nor changes the exit code. In every case tested, the exit code was the same with and without the package.
 
@@ -109,6 +114,7 @@ The entry then keeps status `recording` and is never restored (see [Order of che
 - the process receives a signal: `SIGINT` (Ctrl+C), `SIGTERM`, `SIGHUP` or `SIGKILL`. No shutdown function runs. Handlers through `pcntl` could cover `SIGINT` and `SIGTERM`, but they would change how Ctrl+C behaves for every command, so 1.0.0 does not install them.
 - a shutdown function that runs between the closer's first and second turn calls `exit`.
 - memory runs out again inside the closer, beyond the margin.
+- on WP-CLI 3, a PHP fatal error happens while the command runs in an interactive terminal. WP-CLI 3 registers its own shutdown function before any package loads. After a fatal error it asks whether to run the command again with `--skip-plugins --skip-themes`. If the user answers no, the process exits with code 0, and neither the package's closer nor WordPress's fatal error handler runs. If the user answers yes, or `WP_CLI_ERROR_RERUN=yes` is set, the command runs again in a child process. That run is an entry of its own and repeats the writes the first run made before the error; the first process's closer does not run. In both cases the first entry keeps status `recording`. Without a terminal there is no prompt, and the closer runs as after any fatal error. No hook that runs before this exit was found, and an exception handler as a workaround recursed and changed the error message, so 1.0.0 does not try to intercept it. The exit codes were the same with and without the package.
 
 Such an entry keeps status `recording` for good. The package does not guess whether its process is still alive: a process id says nothing on another machine, and a long search-replace can run for hours. `wp undo list` shows it as `recording`, `wp undo revert` refuses it with exit code 3, and `wp undo prune` can delete it.
 
@@ -127,7 +133,7 @@ In 1.0.0:
 - The option `undo_command_enabled` holds the string `1` and is not autoloaded. Recording is on only when the option exists with exactly that value. `enable` replaces any other value with `1`. If the value `1` was set by hand and is autoloaded (as `wp option update` does), `enable` turns autoload off with one `UPDATE` and never deletes the option, so recording is not off for a moment.
 - `wp undo disable` asks for confirmation, then deletes the option. The journal tables and their rows stay. When recording is already off, it says so, asks nothing and exits 0; it does not refuse on multisite.
 
-Queries that do not go through `$wpdb` are invisible: `wp db query` and `wp db import` run the `mysql` binary, and a plugin that opens its own `mysqli` connection bypasses `$wpdb` too. The first case is handled by printing a notice (see [Commands that bypass `$wpdb`](#commands-that-bypass-wpdb)). The second cannot be detected and is documented.
+Queries that the recorder does not see are not recorded. The `wp db` commands that send SQL themselves either use the `mysql` client, or, on WP-CLI 3 without a client, `$wpdb` before WordPress has loaded and before recording starts. A plugin that opens its own `mysqli` connection bypasses `$wpdb` too. The first case is described in [Commands that bypass `$wpdb`](#commands-that-bypass-wpdb). The second cannot be detected and is documented.
 
 ### Classifying a statement
 
@@ -317,13 +323,22 @@ For a later release: if a command opens its own transaction and rolls it back, t
 
 ### Commands that bypass `$wpdb`
 
-For `db query`, `db import`, `db reset`, `db drop`, `db clean` and `db cli`, the package registers a `before_invoke` hook that prints one line:
+`db query`, `db import`, `db reset`, `db drop`, `db clean` and `db cli` send SQL without the recorder seeing it. Checked on WP-CLI 3.0.1 with and without a `mysql` client on `PATH`:
+
+- Run as a command of its own, `db query` and `db import` do not load WordPress, so `after_wp_load` does not fire and recording does not start. With a client, the statements go to the client. Without one, WP-CLI 3 sends them through a bare `$wpdb`: they pass the `query` filter, but no recorder is listening. `before_invoke` fires in both cases. Through `$wpdb`, `db query` sends `SET SESSION sql_mode` first and then each statement; `db import` sends `SET autocommit = 0`, the `unique_checks` and `foreign_key_checks` switches, the dump and `COMMIT`. WP-CLI 2.x has no fallback and always uses the client.
+- `db cli` exits with code 1 without a client.
+- `db clean` is declared `@when after_wp_load`. Recording starts, and then it drops tables through the client. This is read from the source and was not run.
+- Inside a recorded process, for example through `WP_CLI::runcommand()` with `launch => false` in `wp eval`, `before_invoke` fires while recording runs. Without a client, `db query` and `db import` reuse the global `$wpdb`, so their statements are classified like any other: an `UPDATE` is recorded and an import makes the entry partial. With a client, their writes go to the client and the entry misses them without a trace.
+
+For all six, the package registers a `before_invoke` hook that prints one line, whether or not a client is used:
 
 ```
-Note: wp db query talks to MySQL directly. It is not recorded and cannot be undone.
+Note: wp db query is not recorded and cannot be undone.
 ```
 
 It never blocks the command.
+
+When `before_invoke` fires for `db query`, `db import`, `db reset`, `db drop`, `db clean` or `db cli` after recording has started in the same process, the entry becomes partial with the reason `bypass_command`, with or without a `mysql` client. This covers a nested `runcommand()` and `db clean`, and turns the silent gap above into a visible one.
 
 ## The journal
 
@@ -454,7 +469,7 @@ Default (`--conflicts=abort`): any conflict means nothing is restored. `--confli
 
 Questions 1 to 6 were the assumptions to check before the architecture was final; 7 and 8 were decisions about the public interface; 9 comes from WP-CLI 3.
 
-1. ~~Which WP-CLI hook starts and stops recording?~~ Answered with corrections. A shutdown function closes the entry, but it has to be registered when the package loads and defer itself, because one registered in `before_run_command` does not run after a PHP fatal error. Recording starts on `after_wp_load`, not `before_run_command`, so that `wp eval` and `wp eval-file` are recorded. A single flag replaces the depth counter. See [When](#when).
+1. ~~Which WP-CLI hook starts and stops recording?~~ Answered with corrections. A shutdown function closes the entry, but it has to be registered when the package loads and defer itself, because one registered in `before_run_command` does not run after a PHP fatal error. Recording starts on `after_wp_load`, not `before_run_command`, so that `wp eval` and `wp eval-file` are recorded. A single flag replaces the depth counter. See [When](#when). Re-checked on WP-CLI 3.0.1 with the same results, except that an uncaught exception is no longer fatal, memory exhaustion exits with code 1, and a fatal error in an interactive terminal can end the process before the closer runs (see [When the closer does not run](#when-the-closer-does-not-run)).
 2. ~~Does `DELETE ... LIMIT n` without `ORDER BY` touch the same rows that `SELECT ... LIMIT n` with the same `WHERE` returns?~~ No, on MySQL 8.0 and MariaDB 10.6, even in one session. `LIMIT` makes the entry partial in 1.0.0. See [`LIMIT`](#limit).
 3. With `innodb_autoinc_lock_mode = 2`, are IDs of a multi-row `INSERT` from one statement consecutive in practice? (MySQL documents that they may not be.) Deferred: multi-row inserts make the entry partial in 1.0.0. To be answered by the release that adds them.
 4. ~~Can excluding the `cron` option break an undo of `wp cron event` commands?~~ Yes, silently. `cron` is recorded, and a change by another process during the command makes the entry partial. See [Scheduled events](#scheduled-events).
@@ -462,4 +477,4 @@ Questions 1 to 6 were the assumptions to check before the architecture was final
 6. ~~Can `WP_CLI_UNDO=0` be read early enough?~~ Yes: `getenv()` and the runner's extra config are available in `after_wp_load`, before any filter is registered.
 7. ~~How should `wp undo list` and `wp undo revert` present an entry whose process ended without closing it?~~ Decided: it keeps status `recording` and is refused with exit code 3. See [When the closer does not run](#when-the-closer-does-not-run).
 8. ~~Should `wp undo last` take the most recent entry and refuse it when it is not `ready`, instead of the most recent `ready` entry?~~ Decided: it takes the most recent entry and refuses it when it is not `ready`. See [Order of checks](#order-of-checks).
-9. In WP-CLI 3, `wp db query` and `wp db import` fall back to `$wpdb` when no `mysql` client is installed. **[verify]** Whether their statements then reach the `query` filter after `after_wp_load`. If they do, a `db query` is recorded like any other command and a `db import` becomes partial at its first schema statement, and the note in [Commands that bypass `$wpdb`](#commands-that-bypass-wpdb) must only print when the `mysql` client is used.
+9. ~~In WP-CLI 3, `wp db query` and `wp db import` fall back to `$wpdb` when no `mysql` client is installed. Do their statements reach the recorder?~~ Not when they run as a command of their own: their statements pass the `query` filter, but WordPress does not load and `after_wp_load` does not fire, so recording never starts. Inside a recorded process they are recorded without a client and missed with one. The note prints in every case. See [Commands that bypass `$wpdb`](#commands-that-bypass-wpdb).
