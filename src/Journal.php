@@ -18,6 +18,36 @@ use RuntimeException;
 class Journal {
 
 	/**
+	 * Status of an entry whose command is still running, or whose process ended without closing it.
+	 *
+	 * @since 1.0.0
+	 */
+	const STATUS_RECORDING = 'recording';
+
+	/**
+	 * Status of an entry in which something was not recorded.
+	 *
+	 * @since 1.0.0
+	 */
+	const STATUS_PARTIAL = 'partial';
+
+	/**
+	 * Ends every query the recorder sends, so that its `query` filter can
+	 * tell them from statements of the command, also from statements a
+	 * plugin sends from inside another filter while a package query passes.
+	 * A comment at the end, because wpdb reads the first word to decide
+	 * whether a query was an INSERT.
+	 *
+	 * @since 1.0.0
+	 */
+	const QUERY_MARKER = ' /* undo-command */';
+
+	/**
+	 * Bytes the `command` column holds: TEXT.
+	 */
+	private const COMMAND_BYTES = 65535;
+
+	/**
 	 * The columns of docs/design.md "The journal", per table, in order: type
 	 * as MySQL 8 spells it, nullable, default (null for none) and whether the
 	 * column is AUTO_INCREMENT.
@@ -35,6 +65,7 @@ class Journal {
 			'partial_reasons' => array( 'text', true, null, false ),
 			'row_count'       => array( 'int unsigned', false, '0', false ),
 			'byte_count'      => array( 'bigint unsigned', false, '0', false ),
+			'excluded_count'  => array( 'int unsigned', false, '0', false ),
 			'undone_by'       => array( 'bigint unsigned', true, null, false ),
 		),
 		'undo_rows'    => array(
@@ -82,6 +113,7 @@ class Journal {
   partial_reasons text NULL,
   row_count int unsigned NOT NULL DEFAULT 0,
   byte_count bigint unsigned NOT NULL DEFAULT 0,
+  excluded_count int unsigned NOT NULL DEFAULT 0,
   undone_by bigint unsigned NULL,
   PRIMARY KEY (id),
   KEY blog_status (blog_id, status)
@@ -123,6 +155,20 @@ class Journal {
 	private $mismatch = array();
 
 	/**
+	 * Receives the text of every recorder query before it is sent, or null.
+	 *
+	 * @var callable|null
+	 */
+	private $query_listener = null;
+
+	/**
+	 * Why the last create_entry() could not set LAST_INSERT_ID() back, or ''.
+	 *
+	 * @var string
+	 */
+	private $insert_id_restore_error = '';
+
+	/**
 	 * Why an existing journal table could not be checked in step 1, as a sentence, or ''.
 	 *
 	 * @var string
@@ -138,6 +184,34 @@ class Journal {
 	 */
 	public function __construct( $database ) {
 		$this->database = $database;
+	}
+
+	/**
+	 * Tells $listener the exact text of every recorder query before it is sent.
+	 *
+	 * The recorder's `query` filter recognises its own queries by that text,
+	 * also when another filter appends to every query.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param callable|null $listener Receives the query text; null to stop.
+	 */
+	public function announce_queries_to( $listener ) {
+		$this->query_listener = $listener;
+	}
+
+	/**
+	 * Why the last create_entry() could not set LAST_INSERT_ID() back, or ''.
+	 *
+	 * The entry row exists in that case; the command's next statement may
+	 * read the journal's id instead of its own.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return string
+	 */
+	public function insert_id_restore_error(): string {
+		return $this->insert_id_restore_error;
 	}
 
 	/**
@@ -318,6 +392,176 @@ class Journal {
 	}
 
 	/**
+	 * Names the journal tables that do not exist, with one query.
+	 *
+	 * The recorder runs this once per command, at the first write, so it
+	 * takes the server's lower_case_table_names from the session query that
+	 * runs at the same moment instead of reading it again.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int $lower_case_table_names The server's lower_case_table_names.
+	 * @throws RuntimeException When the query fails.
+	 * @return string[] Table names, entries table first.
+	 */
+	public function missing_tables_for( int $lower_case_table_names ): array {
+		$query           = $this->announced(
+			$this->database->prepare(
+				'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) IN (LOWER(%s), LOWER(%s))' . self::QUERY_MARKER,
+				$this->entries_table(),
+				$this->rows_table()
+			)
+		);
+		$candidate_names = $this->checked_result(
+			function () use ( $query ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+				return $this->database->get_col( $query );
+			}
+		);
+
+		$missing_tables = array();
+		foreach ( $this->table_names() as $table_name ) {
+			if ( array() === self::matching_table_names( $table_name, array_map( 'strval', $candidate_names ), $lower_case_table_names ) ) {
+				$missing_tables[] = $table_name;
+			}
+		}
+
+		return $missing_tables;
+	}
+
+	/**
+	 * Writes a new entry with status `recording`.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param array $entry `blog_id`, `wp_user`, `system_user`, `command`, `started_at` (UTC,
+	 *                     `Y-m-d H:i:s`), `reasons` (list of reason names) and `excluded_count`.
+	 * @throws RuntimeException When the row could not be written.
+	 * @return int The id of the entry.
+	 */
+	public function create_entry( array $entry ): int {
+		// The command may read LAST_INSERT_ID() in its next statement; this
+		// INSERT runs in the filter of that statement and must not change it.
+		$this->insert_id_restore_error = '';
+		$query                         = $this->announced( 'SELECT LAST_INSERT_ID()' . self::QUERY_MARKER );
+		$previous_insert_id            = $this->checked_result(
+			function () use ( $query ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed text.
+				return $this->database->get_var( $query );
+			}
+		);
+
+		$reasons = self::reasons_json( $entry['reasons'] );
+		// Free text is sent as hex: no byte of it can end the literal, whatever
+		// character set the command switched the connection to.
+		$this->write(
+			'INSERT INTO ' . $this->quoted_entries_table() . ' (blog_id, command, wp_user, system_user, started_at, status, partial_reasons, excluded_count) VALUES (%d, CONVERT(UNHEX(%s) USING utf8mb4), %d, CONVERT(UNHEX(%s) USING utf8mb4), %s, %s, ' . ( null === $reasons ? 'NULL' : '%s' ) . ', %d)',
+			array_merge(
+				array(
+					(int) $entry['blog_id'],
+					bin2hex( Command_Line::cut( Command_Line::valid_utf8( (string) $entry['command'] ), self::COMMAND_BYTES ) ),
+					(int) $entry['wp_user'],
+					bin2hex( Command_Line::valid_utf8( (string) $entry['system_user'] ) ),
+					(string) $entry['started_at'],
+					self::STATUS_RECORDING,
+				),
+				null === $reasons ? array() : array( $reasons ),
+				array( (int) $entry['excluded_count'] )
+			)
+		);
+
+		$entry_id = (int) $this->database->insert_id;
+		if ( $entry_id <= 0 ) {
+			throw new RuntimeException( 'the database returned no id for the new entry' );
+		}
+
+		// The row exists now; a failure from here on must not lose its id.
+		try {
+			$this->write( 'SELECT LAST_INSERT_ID(%d)', array( (int) $previous_insert_id ) );
+		} catch ( RuntimeException $restore_error ) {
+			$this->insert_id_restore_error = 'LAST_INSERT_ID() could not be set back: ' . $restore_error->getMessage();
+		}
+
+		return $entry_id;
+	}
+
+	/**
+	 * Stores the reasons of an entry that is still recording.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int      $entry_id The entry.
+	 * @param string[] $reasons  Reason names in first-seen order.
+	 * @throws RuntimeException When the row could not be written.
+	 */
+	public function update_entry_reasons( int $entry_id, array $reasons ) {
+		$reasons_json = self::reasons_json( $reasons );
+		$this->write(
+			'UPDATE ' . $this->quoted_entries_table() . ' SET partial_reasons = ' . ( null === $reasons_json ? 'NULL' : '%s' ) . ' WHERE id = %d',
+			null === $reasons_json ? array( $entry_id ) : array( $reasons_json, $entry_id )
+		);
+	}
+
+	/**
+	 * Closes an entry: its end time, final status, reasons and excluded count.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int      $entry_id       The entry.
+	 * @param string   $finished_at    UTC, `Y-m-d H:i:s`.
+	 * @param string   $status         The final status, STATUS_PARTIAL in this version.
+	 * @param string[] $reasons        Reason names in first-seen order.
+	 * @param int      $excluded_count Writes left out of the entry.
+	 * @throws RuntimeException When the row could not be written or no longer exists.
+	 */
+	public function close_entry( int $entry_id, string $finished_at, string $status, array $reasons, int $excluded_count ) {
+		$reasons_json = self::reasons_json( $reasons );
+		$this->write(
+			'UPDATE ' . $this->quoted_entries_table() . ' SET finished_at = %s, status = %s, partial_reasons = ' . ( null === $reasons_json ? 'NULL' : '%s' ) . ', excluded_count = %d WHERE id = %d',
+			null === $reasons_json
+				? array( $finished_at, $status, $excluded_count, $entry_id )
+				: array( $finished_at, $status, $reasons_json, $excluded_count, $entry_id )
+		);
+
+		// MySQL counts changed rows only: closing an entry a second time within
+		// the same second changes nothing, so no affected row is checked again.
+		if ( (int) $this->database->rows_affected < 1 ) {
+			$query        = $this->announced( $this->database->prepare( 'SELECT COUNT(*) FROM ' . $this->quoted_entries_table() . ' WHERE id = %d', $entry_id ) . self::QUERY_MARKER );
+			$entry_exists = $this->checked_result(
+				function () use ( $query ) {
+					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+					return $this->database->get_var( $query );
+				}
+			);
+			if ( '0' === (string) $entry_exists ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
+				throw new RuntimeException( sprintf( 'entry %d no longer exists', $entry_id ) );
+			}
+		}
+	}
+
+	/**
+	 * Whether an entry row exists, as this connection sees it.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int $entry_id The entry.
+	 * @throws RuntimeException When the query fails.
+	 * @return bool
+	 */
+	public function entry_exists( int $entry_id ): bool {
+		$query = $this->announced( $this->database->prepare( 'SELECT COUNT(*) FROM ' . $this->quoted_entries_table() . ' WHERE id = %d', $entry_id ) . self::QUERY_MARKER );
+		$count = $this->checked_result(
+			function () use ( $query ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+				return $this->database->get_var( $query );
+			}
+		);
+
+		return '0' !== (string) $count;
+	}
+
+	/**
 	 * Picks the table names that the server treats as $table_name.
 	 *
 	 * With lower_case_table_names 0 the server compares names exactly; with
@@ -429,6 +673,68 @@ class Journal {
 		);
 
 		return self::matching_table_names( $table_name, array_map( 'strval', $candidate_names ), (int) $lower_case_table_names );
+	}
+
+	/**
+	 * The entries table, quoted for a query.
+	 *
+	 * @throws RuntimeException When the name cannot be quoted. The journal
+	 *                          names come from the table prefix, not from a
+	 *                          statement, so this is a journal failure.
+	 * @return string
+	 */
+	private function quoted_entries_table(): string {
+		try {
+			return Statement::quote_identifier( $this->entries_table() );
+		} catch ( InvalidArgumentException $invalid_name ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
+			throw new RuntimeException( sprintf( 'the journal table name %s cannot be used: %s', $this->entries_table(), rtrim( lcfirst( $invalid_name->getMessage() ), '.' ) ) );
+		}
+	}
+
+	/**
+	 * Runs one journal write and fails loudly.
+	 *
+	 * @param string $query_template A fixed query from this class with placeholders; the only
+	 *                               identifier in it is quoted by the helper.
+	 * @param array  $values         The values for the placeholders.
+	 * @throws RuntimeException With the database error when the write failed.
+	 */
+	private function write( string $query_template, array $values ) {
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- The template is fixed text plus an identifier quoted by the helper; every value is a placeholder. The journal is never cached.
+		$result = $this->database->query( $this->announced( $this->database->prepare( $query_template, ...$values ) . self::QUERY_MARKER ) );
+		if ( false === $result ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
+			throw new RuntimeException( self::database_error( (string) $this->database->last_error ) );
+		}
+	}
+
+	/**
+	 * Tells the listener about a query and returns it unchanged.
+	 *
+	 * @param string $query The exact text about to be sent.
+	 * @return string
+	 */
+	private function announced( string $query ): string {
+		if ( null !== $this->query_listener ) {
+			call_user_func( $this->query_listener, $query );
+		}
+		return $query;
+	}
+
+	/**
+	 * The reasons as the JSON list the journal stores, or null for none.
+	 *
+	 * @param string[] $reasons Reason names.
+	 * @return string|null
+	 */
+	private static function reasons_json( array $reasons ) {
+		if ( array() === $reasons ) {
+			return null;
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Fixed ASCII names; the unit tests run this class without WordPress.
+		return json_encode( array_values( array_map( 'strval', $reasons ) ) );
 	}
 
 	/**

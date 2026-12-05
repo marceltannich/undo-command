@@ -20,6 +20,7 @@ final class Bootstrap_Test extends TestCase {
 				public static $calls = array();
 				public static function add_command( $name, $callable ) { self::$calls[] = array( "add_command", $name, $callable ); return true; }
 				public static function debug( $message, $group = false ) { self::$calls[] = array( "debug", $message, $group ); }
+				public static function add_hook( $when, $callback ) { self::$calls[] = array( "add_hook", $when, $callback ); }
 				public static function __callStatic( $name, $args ) { self::$calls[] = array( $name ); }
 			}
 			function add_action( $hook ) { WP_CLI::$calls[] = array( "add_action", $hook ); }
@@ -109,15 +110,28 @@ final class Bootstrap_Test extends TestCase {
 		$this->assertSame( array( $this->bootstrap_file() ), $result['new_files'] );
 	}
 
-	public function test_registers_only_the_undo_command_once_when_loaded_twice() {
+	const EXPECTED_REGISTRATION = array(
+		array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Command' ),
+		array( 'add_hook', 'after_wp_load', array( 'Tannich\\Undo_Command\\Recorder', 'start' ) ),
+	);
+
+	public function test_registers_the_undo_command_and_the_recorder_start_once_when_loaded_twice() {
 		$result = $this->run_under_stand_in_wp_cli( 'require $argv[1]; require $argv[1];', array( $this->bootstrap_file() ) );
 
 		$this->assertSame(
-			array( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Command' ) ),
+			self::EXPECTED_REGISTRATION,
 			$result['calls'],
-			'The bootstrap must register the undo command once and no other command, hook, filter or message.'
+			'The bootstrap must register the undo command and the start of recording once, and no other command, hook, filter or message.'
 		);
 		$this->assertSame( '', $result['printed'] );
+	}
+
+	public function test_the_shutdown_closer_registered_at_load_returns_at_once_when_recording_never_started() {
+		// The process ends after the probe printed its JSON; the closer runs
+		// then and must neither print nor change the exit code.
+		$result = $this->run_under_stand_in_wp_cli( 'require $argv[1];', array( $this->bootstrap_file() ) );
+
+		$this->assertSame( self::EXPECTED_REGISTRATION, $result['calls'] );
 	}
 
 	public function test_loads_only_its_own_files_and_resolves_only_its_own_classes() {
@@ -132,7 +146,7 @@ final class Bootstrap_Test extends TestCase {
 
 		$this->assertSame( array( true, false, false ), $result['result'] );
 		$this->assertSame(
-			array( $this->bootstrap_file(), dirname( __DIR__, 3 ) . '/src/Command.php' ),
+			array( $this->bootstrap_file(), dirname( __DIR__, 3 ) . '/src/Recorder.php', dirname( __DIR__, 3 ) . '/src/Command.php' ),
 			$result['new_files'],
 			'The bootstrap must not load the development dependencies (other WP-CLI commands, PHPUnit) into the WP-CLI process.'
 		);
@@ -154,12 +168,12 @@ final class Bootstrap_Test extends TestCase {
 		}
 
 		$calls = $result['calls'];
-		$this->assertCount( 2, $calls, 'The second copy must register nothing.' );
-		$this->assertSame( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Command' ), $calls[0] );
-		$this->assertSame( 'debug', $calls[1][0] );
-		$this->assertSame( 'undo', $calls[1][2] );
-		$this->assertStringContainsString( $second_copy, $calls[1][1] );
-		$this->assertStringContainsString( $first_copy, $calls[1][1] );
+		$this->assertCount( 3, $calls, 'The second copy must register nothing.' );
+		$this->assertSame( self::EXPECTED_REGISTRATION, array_slice( $calls, 0, 2 ) );
+		$this->assertSame( 'debug', $calls[2][0] );
+		$this->assertSame( 'undo', $calls[2][2] );
+		$this->assertStringContainsString( $second_copy, $calls[2][1] );
+		$this->assertStringContainsString( $first_copy, $calls[2][1] );
 	}
 
 	public function test_load_before_wp_cli_exists_does_not_block_the_later_registration() {
@@ -177,6 +191,6 @@ final class Bootstrap_Test extends TestCase {
 
 		$calls = $this->run_php( $code, array( $this->bootstrap_file() ) );
 
-		$this->assertSame( array( array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Command' ) ), $calls );
+		$this->assertSame( self::EXPECTED_REGISTRATION, $calls );
 	}
 }

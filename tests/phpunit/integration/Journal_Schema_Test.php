@@ -32,6 +32,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 			array( 'partial_reasons', 'text', 'YES', null, '' ),
 			array( 'row_count', 'int unsigned', 'NO', '0', '' ),
 			array( 'byte_count', 'bigint unsigned', 'NO', '0', '' ),
+			array( 'excluded_count', 'int unsigned', 'NO', '0', '' ),
 			array( 'undone_by', 'bigint unsigned', 'YES', null, '' ),
 		),
 		'undo_rows'    => array(

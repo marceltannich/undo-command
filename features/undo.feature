@@ -1,12 +1,13 @@
-Feature: The undo command has only enable and disable, records nothing and undoes nothing
+Feature: The undo command has only enable and disable and undoes nothing yet
 
-  Scenario: wp help says that this version records nothing and lists only enable and disable
+  Scenario: wp help says that this version cannot undo anything yet and lists only enable and disable
     Given an empty directory
 
+    # WP-CLI 3 wraps the summary after "cannot undo" in this list.
     When I run `wp help`
     Then STDOUT should contain:
       """
-      records nothing
+      Undoes WP-CLI commands. This version cannot undo
       """
 
     When I run `wp help undo`
@@ -16,7 +17,7 @@ Feature: The undo command has only enable and disable, records nothing and undoe
       """
     And STDOUT should contain:
       """
-      This version records nothing and cannot undo anything
+      Undoes WP-CLI commands. This version cannot undo anything yet.
       """
     And STDOUT should match /SUBCOMMANDS\n\n  disable +Turns recording off for the current site\.\n  enable +Turns recording on for the current site\.\n\n/
     And STDERR should be empty

@@ -182,13 +182,13 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 
 		$this->assertSame( 0, $this->run_enable() );
 		$this->assertSame( "Success: Recording is on for this site.\n", $this->logger->stdout );
-		$this->assertSame( "Warning: This version records nothing yet.\n", $this->logger->stderr );
+		$this->assertSame( "Warning: This version cannot undo anything yet.\n", $this->logger->stderr );
 
 		$this->logger->stdout = '';
 		$this->logger->stderr = '';
 		$this->assertSame( 0, $this->run_enable() );
 		$this->assertSame( "Success: Recording was already on for this site.\n", $this->logger->stdout );
-		$this->assertSame( "Warning: This version records nothing yet.\n", $this->logger->stderr );
+		$this->assertSame( "Warning: This version cannot undo anything yet.\n", $this->logger->stderr );
 	}
 
 	/*
@@ -394,7 +394,7 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 		$this->assertTrue( $raced, 'enable sent no CREATE TABLE for the entries table, so nothing raced.' );
 		$this->assertSame( 0, $exit_code );
 		$this->assertSame( '1', $this->option_row()['option_value'] );
-		$this->assertSame( "Warning: This version records nothing yet.\n", $this->logger->stderr );
+		$this->assertSame( "Warning: This version cannot undo anything yet.\n", $this->logger->stderr );
 	}
 
 	/*
@@ -833,9 +833,10 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 		wp_cache_delete( Command::ENABLED_OPTION, 'options' );
 
 		$this->assertSame( 0, $this->run_enable(), $this->logger->stderr );
-		$this->assertSame( 'off', $this->option_row()['autoload'] );
+		// The value add_option() writes: `off` from WordPress 6.6, `no` before.
+		$this->assertSame( function_exists( 'wp_determine_option_autoload_value' ) ? 'off' : 'no', $this->option_row()['autoload'] );
 		$this->assertSame(
-			'Warning: This version records nothing yet.
+			'Warning: This version cannot undo anything yet.
 ',
 			$this->logger->stderr
 		);

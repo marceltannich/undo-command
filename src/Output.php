@@ -1,0 +1,84 @@
+<?php
+/**
+ * Where the recorder's messages go.
+ *
+ * @package Tannich\Undo_Command
+ */
+
+namespace Tannich\Undo_Command;
+
+use WP_CLI;
+
+/**
+ * Sends the recorder's warnings, "Recorded as" line and debug lines to WP-CLI.
+ *
+ * @since 1.0.0
+ */
+final class Output {
+
+	/**
+	 * The output the recorder uses in a WP-CLI process: `warning`, `log` or `debug`, and the message.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return callable
+	 */
+	public static function wp_cli(): callable {
+		return static function ( string $kind, string $message ) {
+			if ( 'warning' === $kind ) {
+				WP_CLI::warning( $message );
+			} elseif ( 'log' === $kind ) {
+				if ( self::stdout_is_a_terminal() ) {
+					WP_CLI::log( $message );
+				}
+			} else {
+				WP_CLI::debug( $message, 'undo' );
+			}
+		};
+	}
+
+	/**
+	 * Whether STDOUT of this process is positively a terminal.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return bool
+	 */
+	public static function stdout_is_a_terminal(): bool {
+		$has_stdout = defined( 'STDOUT' );
+		return self::is_terminal(
+			getenv( 'SHELL_PIPE' ),
+			$has_stdout && function_exists( 'posix_isatty' ) ? posix_isatty( STDOUT ) : null,
+			$has_stdout && function_exists( 'stream_isatty' ) ? stream_isatty( STDOUT ) : null
+		);
+	}
+
+	/**
+	 * Decides whether STDOUT is a terminal, so that the "Recorded as" line
+	 * never ends up in captured output such as `--format=json`.
+	 *
+	 * SHELL_PIPE, which WP-CLI documents for the same question, decides when
+	 * it is set. Otherwise posix_isatty(), else stream_isatty(). Without a
+	 * way to ask, the answer is no.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string|false $shell_pipe   The SHELL_PIPE environment variable, false when not set.
+	 * @param bool|null    $posix_isatty What posix_isatty( STDOUT ) said, null when it cannot be asked.
+	 * @param bool|null    $stream_isatty What stream_isatty( STDOUT ) said, null when it cannot be asked.
+	 * @return bool
+	 */
+	public static function is_terminal( $shell_pipe, $posix_isatty, $stream_isatty ): bool {
+		if ( false !== $shell_pipe ) {
+			return ! filter_var( $shell_pipe, FILTER_VALIDATE_BOOLEAN );
+		}
+		if ( null !== $posix_isatty ) {
+			return $posix_isatty;
+		}
+		if ( null !== $stream_isatty ) {
+			return $stream_isatty;
+		}
+
+		return false;
+	}
+}

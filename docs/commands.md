@@ -11,7 +11,7 @@ Following the WP-CLI philosophy of "decisions, not options", 1.0.0 has as few op
 | `--dry-run` | Previewing an undo, the same flag `search-replace` uses |
 | `--quiet` | Hiding the "Recorded as undo entry" line |
 | `--debug=undo` | Seeing why a statement was recorded, excluded or made the entry partial |
-| `sensitive` arguments in a command's synopsis | Masking secrets in the stored command line, as WP-CLI does in `--prompt` output |
+| `sensitive` arguments in a command's synopsis | Masking secrets in the stored command line, as WP-CLI 3 masks them in its own output, in addition to masking by name (see design.md "The journal") |
 | `WP_CLI::halt()` exit codes | Telling scripts why an undo did not happen |
 
 ## wp undo enable
@@ -62,7 +62,7 @@ Default fields: `id`, `time`, `command`, `rows`, `status`. Also available: `tabl
 
 ## wp undo show
 
-Shows what one entry changed, per table: rows updated, deleted and inserted, writes that were excluded, and the reasons an entry is partial: `size_limit`, `limit` (`UPDATE` or `DELETE` with `LIMIT`), `rows_mismatch` (the database changed a different number of rows than were read before), `cron_changed_during_command`, `transaction`, `parse_failure`, `bypass_command` (a `wp db` command that sends SQL past the recorder ran inside the recorded process), or an unsupported statement.
+Shows what one entry changed, per table: rows updated, deleted and inserted, writes that were excluded, and the reasons an entry is partial: `size_limit` (the entry reached 256 MB, or PHP's memory limit came close), `limit` (`UPDATE` or `DELETE` with `LIMIT`), `rows_mismatch` (the database changed a different number of rows than were read before), `cron_changed_during_command`, `transaction`, `parse_failure`, `bypass_command` (a `wp db` command that sends SQL past the recorder ran inside the recorded process), `no_primary_key` (a write to a table without a primary key), `trigger` (a write to a table with a trigger), `foreign_key` (a write to a table that another table's foreign key cascades from), `sql_mode` and `charset` (the connection's SQL mode or character set does not allow the package to read statements safely), `recording_error` (a journal write or the recorder itself failed), `schema` (a schema change), or `unsupported_statement`.
 
 ```
 wp undo show <id> [--format=<format>]
@@ -117,4 +117,4 @@ Decisions, not settings. If real use shows they are wrong, they change in a rele
 | --- | --- |
 | Entries are kept for | 30 days |
 | Size limit per entry | 256 MB of compressed rows |
-| Not recorded | Transients (`_transient_*`, `_site_transient_*` in the options table), the package's own option `undo_command_enabled` and its journal tables |
+| Not recorded | Transients (`_transient_*`, `_site_transient_*` in the options table), the package's own option `undo_command_enabled` and its journal tables, and the commands `wp undo enable` and `wp undo disable` |

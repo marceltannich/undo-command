@@ -15,7 +15,7 @@ use WP_CLI;
 // Every public method that is not static becomes a subcommand.
 
 /**
- * Undoes WP-CLI commands. This version records nothing and cannot undo anything yet.
+ * Undoes WP-CLI commands. This version cannot undo anything yet.
  *
  * @since 1.0.0
  */
@@ -51,6 +51,7 @@ class Command {
 	 *
 	 *     $ wp undo enable
 	 *     Success: Recording is on for this site.
+	 *     Warning: This version cannot undo anything yet.
 	 *
 	 * @since 1.0.0
 	 * @when after_wp_load
@@ -58,14 +59,7 @@ class Command {
 	public function enable() {
 		global $wpdb;
 
-		$refusal = self::refusal_reason(
-			$wpdb,
-			is_multisite(),
-			array(
-				'DATABASE_TYPE' => defined( 'DATABASE_TYPE' ) ? constant( 'DATABASE_TYPE' ) : null,
-				'DB_ENGINE'     => defined( 'DB_ENGINE' ) ? constant( 'DB_ENGINE' ) : null,
-			)
-		);
+		$refusal = self::site_refusal_reason( $wpdb );
 		if ( '' !== $refusal ) {
 			WP_CLI::error( $refusal );
 		}
@@ -118,8 +112,8 @@ class Command {
 			WP_CLI::success( 'Recording is on for this site.' );
 		}
 
-		// Until the recorder exists, enabling must not suggest that anything is recorded.
-		WP_CLI::warning( 'This version records nothing yet.' );
+		// Until revert exists, enabling must not suggest that anything can be undone.
+		WP_CLI::warning( 'This version cannot undo anything yet.' );
 	}
 
 	/**
@@ -215,6 +209,29 @@ class Command {
 		}
 
 		return 'wp undo needs MySQL or MariaDB through a mysqli connection. Nothing was changed.';
+	}
+
+	/**
+	 * Says why wp undo cannot work on the current site, or nothing if it can.
+	 *
+	 * Calls refusal_reason() with the multisite flag and database constants of the site.
+	 * `wp undo enable` refuses with it, and the recorder warns with it on
+	 * every command when the option was set by hand.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param object $database The $wpdb object.
+	 * @return string The error message, or '' when wp undo can work.
+	 */
+	public static function site_refusal_reason( $database ): string {
+		return self::refusal_reason(
+			$database,
+			is_multisite(),
+			array(
+				'DATABASE_TYPE' => defined( 'DATABASE_TYPE' ) ? constant( 'DATABASE_TYPE' ) : null,
+				'DB_ENGINE'     => defined( 'DB_ENGINE' ) ? constant( 'DB_ENGINE' ) : null,
+			)
+		);
 	}
 
 	/**

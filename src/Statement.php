@@ -356,6 +356,20 @@ final class Statement {
 	private $set_columns;
 
 	/**
+	 * `SET` or `ON DUPLICATE KEY UPDATE` columns whose every assignment is `VALUES()` of the same column.
+	 *
+	 * @var string[]
+	 */
+	private $set_columns_from_values;
+
+	/**
+	 * Whether a transaction control statement is a `SET` that names `autocommit`.
+	 *
+	 * @var bool
+	 */
+	private $sets_autocommit;
+
+	/**
 	 * Column list of an insert.
 	 *
 	 * @var string[]
@@ -394,8 +408,10 @@ final class Statement {
 	 * @param string[]    $columns         Insert columns.
 	 * @param array       $values          Insert values.
 	 * @param string|null $transaction     Effect on a transaction.
+	 * @param bool        $sets_autocommit Whether the statement is a `SET` that names `autocommit`.
+	 * @param string[]    $set_columns_from_values Columns of $set_columns assigned only `VALUES()` of themselves.
 	 */
-	private function __construct( string $statement_class, array $reasons, $table = null, $where = null, array $set_columns = array(), array $columns = array(), array $values = array(), $transaction = null ) {
+	private function __construct( string $statement_class, array $reasons, $table = null, $where = null, array $set_columns = array(), array $columns = array(), array $values = array(), $transaction = null, bool $sets_autocommit = false, array $set_columns_from_values = array() ) {
 		$this->statement_class = $statement_class;
 		$this->reasons         = $reasons;
 		$this->table           = $table;
@@ -404,6 +420,9 @@ final class Statement {
 		$this->columns         = $columns;
 		$this->values          = $values;
 		$this->transaction     = $transaction;
+		$this->sets_autocommit = $sets_autocommit;
+
+		$this->set_columns_from_values = $set_columns_from_values;
 	}
 
 	/**
@@ -513,6 +532,35 @@ final class Statement {
 	 */
 	public function get_set_columns(): array {
 		return $this->set_columns;
+	}
+
+	/**
+	 * Returns the target columns whose every assignment is `VALUES()` of the same column.
+	 *
+	 * In an upsert, `option_name = VALUES(option_name)` keeps the key a
+	 * colliding row already has; any other expression can move the row to
+	 * another key.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return string[] A subset of get_set_columns().
+	 */
+	public function get_set_columns_from_values(): array {
+		return $this->set_columns_from_values;
+	}
+
+	/**
+	 * Returns whether a transaction control statement is a `SET` that names `autocommit`.
+	 *
+	 * Autocommit outlives `COMMIT` and `ROLLBACK`, so a caller that follows
+	 * transactions keeps it apart from `START TRANSACTION`.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return bool
+	 */
+	public function sets_autocommit(): bool {
+		return $this->sets_autocommit;
 	}
 
 	/**
@@ -1438,11 +1486,13 @@ final class Statement {
 	 * @param int    $end    End of the statement body.
 	 * @param int    $offset Offset after the keyword.
 	 * @param string $table  Table name; the only qualifier allowed on a column.
-	 * @return array|null The distinct columns and the token after the list, or null when the list is not understood.
+	 * @return array|null The distinct columns, the token after the list and the columns assigned only
+	 *                    `VALUES()` of themselves, or null when the list is not understood.
 	 */
 	private static function parse_assignments( string $sql, string $masked, int $end, int $offset, string $table ) {
-		$columns = array();
-		$seen    = array();
+		$columns     = array();
+		$seen        = array();
+		$from_values = array();
 		while ( true ) {
 			$token  = self::token( $masked, $offset, $end );
 			$column = self::identifier( $sql, $token );
@@ -1466,9 +1516,13 @@ final class Statement {
 			if ( ! self::is_punctuation( $masked, $token, '=' ) ) {
 				return null;
 			}
+			$is_values_of_itself = self::is_values_of( $sql, $masked, $end, $token[2], $column );
 			if ( ! isset( $seen[ $column ] ) ) {
-				$seen[ $column ] = true;
-				$columns[]       = $column;
+				$seen[ $column ]        = true;
+				$columns[]              = $column;
+				$from_values[ $column ] = $is_values_of_itself;
+			} elseif ( ! $is_values_of_itself ) {
+				$from_values[ $column ] = false;
 			}
 
 			$token = self::skip_expression( $sql, $masked, $end, $token[2], array( 'WHERE', 'ORDER', 'LIMIT' ), true, self::MODE_SET );
@@ -1476,10 +1530,42 @@ final class Statement {
 				return null;
 			}
 			if ( ! self::is_punctuation( $masked, $token, ',' ) ) {
-				return array( $columns, $token );
+				return array( $columns, $token, array_keys( array_filter( $from_values ) ) );
 			}
 			$offset = $token[2];
 		}//end while
+	}
+
+	/**
+	 * Checks whether the expression at $offset is exactly `VALUES(<column>)`, ending at a `,` or the end.
+	 *
+	 * @param string $sql    Original statement.
+	 * @param string $masked Masked statement.
+	 * @param int    $end    End of the statement body.
+	 * @param int    $offset Offset after the `=`.
+	 * @param string $column The assigned column, unquoted.
+	 * @return bool
+	 */
+	private static function is_values_of( string $sql, string $masked, int $end, int $offset, string $column ): bool {
+		$token = self::token( $masked, $offset, $end );
+		if ( ! self::is_keyword( $masked, $token, 'VALUES' ) ) {
+			return false;
+		}
+		$token = self::token( $masked, $token[2], $end );
+		if ( ! self::is_punctuation( $masked, $token, '(' ) ) {
+			return false;
+		}
+		$token = self::token( $masked, $token[2], $end );
+		$name  = self::identifier( $sql, $token );
+		if ( null === $name || 0 !== strcasecmp( $name, $column ) ) {
+			return false;
+		}
+		$token = self::token( $masked, $token[2], $end );
+		if ( ! self::is_punctuation( $masked, $token, ')' ) ) {
+			return false;
+		}
+		$token = self::token( $masked, $token[2], $end );
+		return null === $token || self::is_punctuation( $masked, $token, ',' );
 	}
 
 	/**
@@ -1569,7 +1655,7 @@ final class Statement {
 			return self::other();
 		}
 
-		return new self( self::UPSERT, array(), $table, null, $assignments[0], $columns, $values );
+		return new self( self::UPSERT, array(), $table, null, $assignments[0], $columns, $values, null, false, $assignments[2] );
 	}
 
 	/**
@@ -1883,7 +1969,7 @@ final class Statement {
 		if ( ! $names_autocommit ) {
 			return self::other();
 		}
-		return self::transaction( $opens ? self::TRANSACTION_OPEN : self::TRANSACTION_CLOSE );
+		return new self( self::TRANSACTION, array( self::REASON_TRANSACTION ), null, null, array(), array(), array(), $opens ? self::TRANSACTION_OPEN : self::TRANSACTION_CLOSE, true );
 	}
 
 	/**

@@ -156,7 +156,7 @@ final class Command_Test extends WP_UnitTestCase {
 		// WordPress 6.0 to 6.5 write `no`, 6.6 and later `off`.
 		$this->assertContains( $option_row['autoload'], array( 'no', 'off' ) );
 		$this->assertSame( "Success: Recording is on for this site.\n", $this->logger->stdout );
-		$this->assertSame( "Warning: This version records nothing yet.\n", $this->logger->stderr );
+		$this->assertSame( "Warning: This version cannot undo anything yet.\n", $this->logger->stderr );
 	}
 
 	public function test_enable_twice_reports_already_on_and_changes_no_table_and_no_row() {
@@ -515,7 +515,7 @@ final class Command_Test extends WP_UnitTestCase {
 		$this->assertSame( 0, $exit_code );
 		$this->assertTrue( $raced, 'enable sent no CREATE TABLE for the rows table, so nothing raced.' );
 		$this->assertSame( "Success: Recording is on for this site.\n", $this->logger->stdout );
-		$this->assertSame( "Warning: This version records nothing yet.\n", $this->logger->stderr );
+		$this->assertSame( "Warning: This version cannot undo anything yet.\n", $this->logger->stderr );
 		$this->assertSame( '1', $this->stored_option_row()['option_value'] );
 	}
 

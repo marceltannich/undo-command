@@ -1,6 +1,6 @@
 <?php
 /**
- * Package bootstrap: registers the undo command with WP-CLI.
+ * Package bootstrap: registers the undo command and the recorder with WP-CLI.
  *
  * Composer loads this file on every request that uses the autoloader, including
  * test runs, so it must do nothing outside a WP-CLI process.
@@ -47,3 +47,7 @@ spl_autoload_register(
 );
 
 WP_CLI::add_command( 'undo', Tannich\Undo_Command\Command::class );
+
+// Registers the shutdown closer now, before WordPress registers its fatal
+// error handler, and starts recording in after_wp_load when it is enabled.
+Tannich\Undo_Command\Recorder::register();

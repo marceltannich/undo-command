@@ -19,17 +19,22 @@ A WP-CLI package (`composer type: wp-cli-package`) that records every database w
 Files marked "planned" do not exist yet.
 
 ```
-undo-command.php              Package bootstrap: registers the undo command (hooks planned)
+undo-command.php              Package bootstrap: registers the undo command and the recorder
 src/
-  Command.php                 wp undo enable|disable (list|show|last|revert|prune|status planned)
+  Command.php                 wp undo enable|disable (list|show|last|revert|prune planned)
   Journal.php                 The only class that reads and writes the journal tables; creates and checks them
   Statement.php               Classification, literal masking, WHERE and SET extraction
-  Recorder.php                Planned: starts recording in before_run_command, closes the entry on shutdown
+  Recorder.php                Starts recording in after_wp_load, watches the query filter, closes the entry on shutdown
+  Command_Line.php            Builds the stored command line and masks secrets
+  Sensitive_Arguments.php     Finds the arguments a command's synopsis marks sensitive
+  Excluded_Writes.php         Decides which statements are excluded
+  Database_State.php          Saves and restores wpdb's state around the package's own queries
+  Transaction_State.php       Tracks whether a transaction may be open
+  Output.php                  Sends warnings, the "Recorded as" line and --debug=undo lines to WP-CLI
   Before_Image.php            Planned: reads rows before a write
   Conflicts.php               Planned: compares current rows with recorded after-images
   Restorer.php                Planned: applies an undo
   Retention.php               Planned: pruning and size limits
-  Bypass_Notice.php           Planned: notices for wp db commands
 tests/
   corpus/statements/          SQL statements and their expected classification
   phpunit/unit/               No database

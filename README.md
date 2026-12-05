@@ -2,7 +2,7 @@
 
 **Undo for WP-CLI.** Every WP-CLI command that changes the database is recorded, row by row. When a command did something you did not mean, `wp undo last` puts back exactly the rows it changed and nothing else.
 
-> Status: in development. This README describes the planned 1.0.0 release. Installing the package today does not record or undo anything yet; see [docs/roadmap.md](docs/roadmap.md).
+> Status: in development. This README describes the planned 1.0.0 release. Today, after `wp undo enable`, each command that writes through `$wpdb` gets a journal entry that says what was not recorded. No rows are recorded yet, and nothing can be undone yet; see [docs/roadmap.md](docs/roadmap.md).
 
 ## The problem
 
@@ -20,7 +20,7 @@ Today the only way back is a backup. Restoring one also throws away everything t
 ## How it works
 
 1. **Record.** While a command runs, every `UPDATE`, `DELETE` and `INSERT` that goes through `$wpdb` is seen first. Before it runs, the rows it is about to touch are read and stored. When the command ends, the state it left behind is stored too.
-2. **Group.** Everything one command did is one entry in the journal: the command line, the user, the time, the tables and the number of rows. After the command, one line tells you so: `Recorded as undo entry 17.` (hidden with `--quiet`). Commands that only read leave no entry and print nothing.
+2. **Group.** Everything one command did is one entry in the journal: the command line, the user, the time, the tables and the number of rows. After the command, one line tells you so: `Recorded as undo entry 17.` It is hidden with `--quiet` and left out when the output is piped. Commands that only read leave no entry and print nothing.
 3. **Check.** Before an undo, each row is compared with the state the command left. If any row has changed since (a new edit, a new order status), that is a conflict, and nothing is restored.
 4. **Restore.** Rows are put back in reverse order, in a transaction where the tables support it. The undo is recorded as an entry of its own, so it can be undone as well.
 
@@ -57,12 +57,13 @@ Success: Restored 3,980 rows. Recorded as entry 18.
 
 Being clear about this matters more than any feature.
 
-- **Commands that bypass WordPress.** `wp db query`, `wp db import`, `wp db reset`, `wp db drop`, `wp db clean` and `wp db cli` send SQL through the `mysql` client, or, on WP-CLI 3 without a client, before WordPress has loaded. They are not recorded. When one of them runs inside another command, such as `WP_CLI::runcommand()` in a `wp eval` script, the entry of that command can miss its writes without saying so. A coarser, table-level undo for them is planned.
+- **Commands that bypass WordPress.** `wp db query`, `wp db import`, `wp db reset`, `wp db drop`, `wp db clean` and `wp db cli` send SQL through the `mysql` client, or, on WP-CLI 3 without a client, before WordPress has loaded. They are not recorded. When one of them runs inside a recorded command, such as `WP_CLI::runcommand()` in a `wp eval` script, the entry of that command is marked partial, because it can miss their writes. `wp db clean` loads WordPress first and drops the journal tables with every other table, so its entry is lost with them; a warning names the missing journal table. A coarser, table-level undo for them is planned.
 - **Files.** Plugin and theme installs, updates and deletions, uploads, `wp config` changes. File support is planned.
 - **Things that left the site.** Emails that were sent, webhooks and API calls, payments. Undoing the database does not recall them.
 - **Statements 1.0.0 does not handle yet.** Schema changes (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`), `REPLACE`, multi-row inserts, multi-table updates and deletes, `INSERT ... SELECT`, `INSERT IGNORE`, inserts whose values are not plain values (such as `NOW()` or `DEFAULT`), `SET` statements other than `SET autocommit`, `UPDATE` or `DELETE` with `LIMIT`, and transactions a command opens itself. They mark the entry partial. The full list is in [docs/design.md](docs/design.md#shapes-that-are-anything-else-in-100). With `LIMIT`, MySQL and MariaDB do not reliably change the rows a preceding read returned, so the package cannot know which rows it should keep.
 - **`UPDATE` or `DELETE` whose `WHERE` may pick other rows when it runs again.** The package reads the rows with the statement's own `WHERE`. If the `WHERE` uses variables, `NOW()`, `RAND()`, `UUID()`, sequences or stored functions, the entry is marked partial.
 - **Writes made inside a read.** A `SELECT` that calls a stored function or reads a sequence (`NEXTVAL()`, `NEXT VALUE FOR`) can change rows. The package recognises a read by its first word and looks no further, so those writes are not recorded.
+- **Connections that change how SQL is read.** With the SQL mode `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES` or `ORACLE`, or a character set other than `utf8mb4`, `utf8mb3`, `utf8`, `latin1` or `ascii`, the package cannot read statements safely. Every write then marks the entry partial, with the reason `sql_mode` or `charset`. A change to the connection made with `mysqli` directly, past `$wpdb`, is not noticed.
 - **Tables without a primary key.** Rows in such tables cannot be identified safely, so writes to them make the entry partial.
 - **Changes by other processes while the command runs.** The package reads a row just before the command writes it and again when the command ends. If a browser request, a cron run or another command changes that row in between, its change is counted as part of your command, and an undo removes it too. If such a change alters how many rows a statement hits, the entry is marked partial; if one row stops matching and another starts matching at the same moment, it goes unnoticed. Run large commands when the site is quiet.
 - **Scheduled events, after WP-Cron has run.** The `cron` option, which holds all scheduled events, is recorded. WP-Cron rewrites it every time it runs, often within minutes to an hour, and from then on an undo of an entry that changed scheduled events stops with a conflict. If WP-Cron ran while the command itself was running, the entry is marked partial straight away.
@@ -118,17 +119,32 @@ WP_CLI_UNDO=0 wp post delete 42 --force
 
 ## Privacy
 
-The journal keeps a copy of the rows a command changed or deleted. If you delete a user to honour an erasure request, their data stays in the journal until the entry is pruned. Entries are kept for 30 days, and you can remove one right away:
+The journal keeps a copy of the rows a command changed or deleted. If you delete a user to honour an erasure request, their data stays in the journal until the entry is pruned. In 1.0.0, entries are kept for 30 days, and you can remove one right away:
 
 ```bash
 wp undo prune 17
 ```
 
+The development version stores no rows yet. It has no retention and no `prune` either: its entries stay until the journal tables are dropped.
+
+The journal also stores the command line of each entry, with secrets masked as `***`. A secret word is any of `pass`, `pwd`, `key`, `token`, `secret`, `salt`, `credential`, `auth`, `private`, `license`, `licence`, `dsn`, `cookie` and `session`, in any case. Masked are:
+
+- the value of an argument whose name contains a secret word, or that the command marks as sensitive;
+- every positional argument after one that contains a secret word, as in `wp config set DB_PASSWORD <value>`, and after a command name that contains one;
+- the value typed after a flag with a secret name but without `=`, or with an empty `=`;
+- the value of `name=value` or `name: value` with a secret name, also in query strings;
+- the code of `wp eval`;
+- the password in a URL such as `https://user:password@example.com`, or the whole user information when it has no colon.
+
+The full rules are in [docs/design.md](docs/design.md#the-journal). A value that does not look like a secret by these rules is stored as typed, for example a JSON option value with a key inside it.
+
 The journal lives in the same database as the data it copies, so it is not exposed to anyone who could not already read that data.
 
 ## Development
 
-The package skeleton and the test setup exist: Composer configuration, coding standards, `wp undo enable` and `wp undo disable`, unit, integration and Behat suites, and a CI workflow. Nothing is recorded yet: `wp help undo` says so, and `wp undo enable` ends with the warning `This version records nothing yet.`
+The package skeleton and the test setup exist: Composer configuration, coding standards, `wp undo enable` and `wp undo disable`, unit, integration and Behat suites, and a CI workflow.
+
+After `wp undo enable`, every command that writes through `$wpdb` gets one journal entry with its masked command line, the reasons it is partial and the number of excluded writes. On a terminal it prints `Recorded as undo entry N (partial: ...)`. No rows are recorded yet, so every entry is partial and nothing can be undone yet: `wp help undo` says so, and `wp undo enable` ends with the warning `This version cannot undo anything yet.`
 
 To run the tests on your machine, follow [Running the tests locally](docs/testing.md#running-the-tests-locally). Coding standards, test strategy and CI are described in [docs/testing.md](docs/testing.md), and the conventions for contributors and coding agents are in [AGENTS.md](AGENTS.md).
 

@@ -69,6 +69,7 @@ final class Journal_Structure_Test extends TestCase {
 			self::column( 'partial_reasons', 'text', 'YES', 'NULL' ),
 			self::column( 'row_count', 'int(10) unsigned', 'NO', '0' ),
 			self::column( 'byte_count', 'bigint(20) unsigned', 'NO', '0' ),
+			self::column( 'excluded_count', 'int(10) unsigned', 'NO', '0' ),
 			self::column( 'undone_by', 'bigint(20) unsigned', 'YES', 'NULL' ),
 		);
 	}
@@ -418,6 +419,7 @@ final class Journal_Structure_Test extends TestCase {
 						self::column( 'partial_reasons', 'text', 'YES', null ),
 						self::column( 'row_count', 'int unsigned', 'NO', '0' ),
 						self::column( 'byte_count', 'bigint unsigned', 'NO', '0' ),
+						self::column( 'excluded_count', 'int unsigned', 'NO', '0' ),
 						self::column( 'undone_by', 'bigint unsigned', 'YES', null ),
 					),
 					'status',

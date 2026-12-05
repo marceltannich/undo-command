@@ -14,7 +14,7 @@ Feature: Turn recording on and off for a site
       """
     And STDERR should be:
       """
-      Warning: This version records nothing yet.
+      Warning: This version cannot undo anything yet.
       """
 
     When I run `wp db query "SHOW TABLES LIKE 'wp_undo%'" --skip-column-names`
@@ -329,7 +329,7 @@ Feature: Turn recording on and off for a site
       """
     And STDERR should be:
       """
-      Warning: This version records nothing yet.
+      Warning: This version cannot undo anything yet.
       """
 
     When I run `wp db query "SHOW CREATE TABLE WP_Site9_undo_entries; SHOW CREATE TABLE WP_Site9_undo_rows" --skip-column-names`
@@ -410,4 +410,190 @@ Feature: Turn recording on and off for a site
     Then STDOUT should be:
       """
       1
+      """
+
+  Scenario: Nothing is recorded before wp undo enable, and a write is recorded after it
+    Given a WP install
+
+    When I run `wp option update blogname Before`
+    And I try `wp undo enable`
+    And I run `wp db query "SELECT COUNT(*) FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should be:
+      """
+      0
+      """
+
+    When I run `wp option update blogname After`
+    Then STDOUT should be:
+      """
+      Success: Updated 'blogname' option.
+      """
+    And STDERR should be empty
+
+    When I run `wp db query "SELECT command, status, partial_reasons, excluded_count FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should be:
+      """
+      option update blogname After	partial	["unsupported_statement"]	0
+      """
+
+  Scenario: wp undo disable --yes and wp undo enable are not recorded
+    Given a WP install
+
+    When I try `wp undo enable`
+    And I run `wp undo disable --yes`
+    And I try `wp undo enable`
+    And I run `wp db query "SELECT COUNT(*) FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should be:
+      """
+      0
+      """
+
+  Scenario: WP_CLI_UNDO=0 in the environment or in wp-cli.yml skips recording
+    Given a WP install
+
+    When I try `wp undo enable`
+    And I run `env WP_CLI_UNDO=0 wp option update blogname Skipped`
+    And I run `wp db query "SELECT COUNT(*) FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should be:
+      """
+      0
+      """
+
+    Given a wp-cli.yml file:
+      """
+      env:
+        WP_CLI_UNDO: 0
+      """
+
+    When I run `wp option update blogname SkippedByConfig`
+    And I run `wp db query "SELECT COUNT(*) FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should be:
+      """
+      0
+      """
+
+    When I run `env WP_CLI_UNDO=1 wp option update blogname RecordedDespiteConfig`
+    And I run `wp db query "SELECT command FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should be:
+      """
+      option update blogname RecordedDespiteConfig
+      """
+
+  Scenario: The Recorded line is printed on a terminal, hidden by --quiet and left out when STDOUT is piped
+    Given a WP install
+
+    When I try `wp undo enable`
+    And I run `env SHELL_PIPE=0 wp option update blogname OnTerminal --no-color`
+    Then STDOUT should be:
+      """
+      Success: Updated 'blogname' option.
+      Recorded as undo entry 1 (partial: unsupported_statement).
+      """
+
+    When I run `env SHELL_PIPE=0 wp option update blogname Quiet --quiet --no-color`
+    Then STDOUT should be empty
+
+    When I run `wp option update blogname Piped`
+    Then STDOUT should be:
+      """
+      Success: Updated 'blogname' option.
+      """
+
+    When I run `env SHELL_PIPE=0 wp option get blogname --no-color`
+    Then STDOUT should be:
+      """
+      Piped
+      """
+
+    When I run `wp db query "SELECT id, command FROM wp_undo_entries ORDER BY id" --skip-column-names`
+    Then STDOUT should be:
+      """
+      1	option update blogname OnTerminal
+      2	option update blogname Quiet
+      3	option update blogname Piped
+      """
+
+  # WordPress 6.9 and newer run WP-Cron on shutdown, which sets the doing_cron
+  # transient. The test install turns WP-Cron off, so it is turned on here,
+  # and the HTTP request that spawns cron is answered locally.
+  Scenario: A read-only command whose only write is the doing_cron transient creates no entry and prints nothing
+    Given a WP install
+    And a wp-content/mu-plugins/no-cron-request.php file:
+      """
+      <?php
+      add_filter(
+        'pre_http_request',
+        function () {
+          return array( 'headers' => array(), 'body' => '', 'response' => array( 'code' => 200, 'message' => 'OK' ), 'cookies' => array() );
+        }
+      );
+      """
+
+    When I try `wp undo enable`
+    And I run `wp db query "DELETE FROM wp_options WHERE option_name = '_transient_doing_cron'"`
+    And I run `env SHELL_PIPE=0 wp --exec="define( 'DISABLE_WP_CRON', false );" option get siteurl`
+    Then STDOUT should be:
+      """
+      https://example.com
+      """
+    And STDERR should be empty
+
+    When I run `wp db query "SELECT COUNT(*) FROM wp_options WHERE option_name = '_transient_doing_cron'" --skip-column-names`
+    Then STDOUT should be:
+      """
+      1
+      """
+
+    When I run `wp db query "SELECT COUNT(*) FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should be:
+      """
+      0
+      """
+
+  Scenario: A value of 1 stored by hand on a multisite network prints a warning on every command and records nothing
+    Given a WP multisite install
+
+    When I run `wp db query "INSERT INTO wp_sitemeta (site_id, meta_key, meta_value) VALUES (1, 'undo_command_enabled', '1')"`
+    And I try `wp option update blogname Network`
+    Then the return code should be 0
+    And STDERR should be:
+      """
+      Warning: wp undo does not support multisite yet. This command is not recorded.
+      """
+
+    When I try `wp option get blogname`
+    Then STDERR should be:
+      """
+      Warning: wp undo does not support multisite yet. This command is not recorded.
+      """
+
+    When I run `wp db query "SHOW TABLES LIKE 'wp_undo%'" --skip-column-names`
+    Then STDOUT should be empty
+
+  Scenario: A missing journal table prints a warning, records nothing and is not created
+    Given a WP install
+
+    When I try `wp undo enable`
+    And I run `wp db query "DROP TABLE wp_undo_rows"`
+    And I try `wp option update blogname Missing`
+    Then the return code should be 0
+    And STDOUT should be:
+      """
+      Success: Updated 'blogname' option.
+      """
+    And STDERR should be:
+      """
+      Warning: Recording is on, but the journal table wp_undo_rows is missing. This command is not recorded. Run 'wp undo enable' to recreate it.
+      """
+
+    When I run `wp db query "SHOW TABLES LIKE 'wp_undo%'" --skip-column-names`
+    Then STDOUT should be:
+      """
+      wp_undo_entries
+      """
+
+    When I run `wp db query "SELECT COUNT(*) FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should be:
+      """
+      0
       """

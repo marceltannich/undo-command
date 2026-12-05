@@ -49,7 +49,7 @@ final class Statement_Test extends TestCase {
 		);
 		sort( $public_methods );
 		$this->assertSame(
-			array( 'get_class', 'get_columns', 'get_reasons', 'get_set_columns', 'get_table', 'get_transaction', 'get_values', 'get_where', 'parse', 'quote_identifier' ),
+			array( 'get_class', 'get_columns', 'get_reasons', 'get_set_columns', 'get_set_columns_from_values', 'get_table', 'get_transaction', 'get_values', 'get_where', 'parse', 'quote_identifier', 'sets_autocommit' ),
 			$public_methods
 		);
 	}
@@ -462,5 +462,45 @@ final class Statement_Test extends TestCase {
 		$this->assertCount( 80000, $statement->get_set_columns() );
 		$this->assertSame( 'c79999', $statement->get_set_columns()[79999] );
 		$this->assertLessThan( 2.0, $seconds );
+	}
+
+	public function data_upsert_assignments_and_the_columns_kept_from_values() {
+		return array(
+			'add_option shape'              => array( "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('a', 'b', 'on') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)", array( 'option_name', 'option_value', 'autoload' ) ),
+			'lower case and no backticks'   => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b') on duplicate key update option_name = values(OPTION_NAME)", array( 'option_name' ) ),
+			'literal'                       => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b') ON DUPLICATE KEY UPDATE option_name = 'c'", array() ),
+			'VALUES of another column'      => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b') ON DUPLICATE KEY UPDATE option_name = VALUES(option_value)", array() ),
+			'VALUES in a longer expression' => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b') ON DUPLICATE KEY UPDATE option_name = VALUES(option_name) || 'x'", array() ),
+			'second assignment of a column' => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b') ON DUPLICATE KEY UPDATE option_name = VALUES(option_name), option_name = 'c'", array() ),
+			'mixed'                         => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value), option_name = CONCAT('x', option_name)", array( 'option_value' ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_upsert_assignments_and_the_columns_kept_from_values
+	 */
+	public function test_set_columns_from_values_lists_only_columns_assigned_values_of_themselves( $sql, $expected_columns ) {
+		$this->assertSame( $expected_columns, Statement::parse( $sql )->get_set_columns_from_values() );
+	}
+
+	public function data_transaction_statements_and_whether_they_set_autocommit() {
+		return array(
+			'SET autocommit = 0'                       => array( 'SET autocommit = 0', true ),
+			'SET SESSION autocommit = 1'               => array( 'SET SESSION autocommit = 1', true ),
+			'SET @@autocommit = OFF'                   => array( 'SET @@autocommit = OFF', true ),
+			'SET with another variable'                => array( "SET autocommit = 1, sql_mode = ''", true ),
+			'START TRANSACTION'                        => array( 'START TRANSACTION', false ),
+			'BEGIN'                                    => array( 'BEGIN', false ),
+			'COMMIT'                                   => array( 'COMMIT', false ),
+			'ROLLBACK'                                 => array( 'ROLLBACK', false ),
+			'SET NAMES is not a transaction statement' => array( 'SET NAMES utf8mb4', false ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_transaction_statements_and_whether_they_set_autocommit
+	 */
+	public function test_sets_autocommit_tells_set_autocommit_apart_from_other_transaction_control( $sql, $expected ) {
+		$this->assertSame( $expected, Statement::parse( $sql )->sets_autocommit() );
 	}
 }

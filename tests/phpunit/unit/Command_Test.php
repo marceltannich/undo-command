@@ -150,10 +150,10 @@ final class Command_Test extends TestCase {
 		$this->assertSame( array( 'disable', 'enable' ), $subcommands );
 	}
 
-	public function test_class_docblock_still_says_this_version_records_nothing() {
+	public function test_class_docblock_says_this_version_cannot_undo_anything_yet() {
 		$doc_comment = ( new ReflectionClass( Command::class ) )->getDocComment();
 
-		$this->assertStringContainsString( 'This version records nothing and cannot undo anything yet.', $doc_comment );
+		$this->assertStringContainsString( "\n * Undoes WP-CLI commands. This version cannot undo anything yet.\n", $doc_comment );
 	}
 
 	public function data_subcommands_documented_in_commands_md() {
