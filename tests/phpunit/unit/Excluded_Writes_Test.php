@@ -8,7 +8,7 @@ use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 /**
  * The exclusion rules on the class itself. The full set of shapes and near
- * misses runs through Recorder::statement_exclusion() in Recorder_Test and
+ * misses runs through Excluded_Writes::of_statement() in Recorder_Test and
  * the adversarial tests.
  */
 final class Excluded_Writes_Test extends TestCase {

@@ -2,7 +2,7 @@
 
 namespace Tannich\Undo_Command\Tests\Unit;
 
-use Tannich\Undo_Command\Recorder;
+use Tannich\Undo_Command\Excluded_Writes;
 use Tannich\Undo_Command\Statement;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
@@ -13,7 +13,7 @@ use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 final class Recorder_Exclusion_Adversarial_Test extends TestCase {
 
 	private static function exclusion_of( $sql ) {
-		return Recorder::statement_exclusion( Statement::parse( $sql ), 'wp_options', array( 'wp_undo_entries', 'wp_undo_rows' ), 0 );
+		return Excluded_Writes::of_statement( Statement::parse( $sql ), 'wp_options', array( 'wp_undo_entries', 'wp_undo_rows' ), 0 );
 	}
 
 	public function data_upserts_that_rename_the_existing_row() {

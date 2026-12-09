@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_status = 'draft' WHERE post_type = 'post' ORDER BY ROW_COUNT()

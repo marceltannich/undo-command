@@ -258,9 +258,9 @@ final class Command_Test extends WP_UnitTestCase {
 		return array(
 			'column type'       => array(
 				static function ( $definition ) {
-					return str_replace( '`pk_json` varchar(255)', '`pk_json` varchar(20)', $definition );
+					return str_replace( '`pk_json` varbinary(255)', '`pk_json` varbinary(20)', $definition );
 				},
-				'column pk_json is varchar(20), expected varchar(255)',
+				'column pk_json is varbinary(20), expected varbinary(255)',
 			),
 			'engine'            => array(
 				static function ( $definition ) {

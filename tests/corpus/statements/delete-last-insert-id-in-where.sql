@@ -1,0 +1,1 @@
+DELETE FROM wp_posts WHERE ID = LAST_INSERT_ID()

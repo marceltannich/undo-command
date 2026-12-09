@@ -1,0 +1,53 @@
+#!/bin/bash
+# Runs the Behat suite through wp-cli-tests, and leaves out scenarios that
+# cannot pass where the suite runs. wp-cli-tests has tags for WordPress and
+# PHP versions, not for WP-CLI or the database server.
+#
+# @require-wp-cli-3: left out when the WP-CLI under test (WP_CLI_BIN_DIR, as
+# the suite uses it) is older than 3.
+# @require-mariadb: left out when the test database server is not MariaDB.
+# The server is asked with the mysql client and the variables the suite uses;
+# with WP_CLI_TEST_DBTYPE=sqlite it is not asked and both are left out.
+wp_bin="${WP_CLI_BIN_DIR:-vendor/bin}/wp"
+wp_cli_version=$("$wp_bin" cli version 2>/dev/null | sed -n 's/^WP-CLI \([0-9][0-9.]*\).*/\1/p')
+if [ -z "$wp_cli_version" ]; then
+	echo "Could not read the WP-CLI version from $wp_bin." >&2
+	exit 1
+fi
+
+# Behat applies each --tags option as a filter of its own.
+tag_args=()
+if [ "${wp_cli_version%%.*}" -lt 3 ]; then
+	tag_args+=(--tags='~@require-wp-cli-3')
+fi
+
+# SQLite is neither server; its suite has no use for scenarios of either.
+if [ "${WP_CLI_TEST_DBTYPE:-}" = "sqlite" ]; then
+	tag_args+=(--tags='~@require-mariadb')
+	exec vendor/bin/run-behat-tests "${tag_args[@]}" "$@"
+fi
+
+# The question is asked as wp-cli-tests connects: no option files, an empty
+# password when the variable is set and empty, the mariadb client where no
+# mysql client is installed.
+db_host="${WP_CLI_TEST_DBHOST:-localhost}"
+db_port_args=()
+case "$db_host" in
+	*:/*) db_port_args=(--socket="${db_host#*:}"); db_host="${db_host%%:*}" ;;
+	*:*) db_port_args=(--port="${db_host##*:}"); db_host="${db_host%%:*}" ;;
+esac
+db_client=mysql
+if ! command -v mysql >/dev/null 2>&1 && command -v mariadb >/dev/null 2>&1; then
+	db_client=mariadb
+fi
+server_version=$(MYSQL_PWD="${WP_CLI_TEST_DBPASS-password1}" "$db_client" --no-defaults --host="$db_host" "${db_port_args[@]}" --user="${WP_CLI_TEST_DBUSER:-wp_cli_test}" --skip-column-names --batch --execute='SELECT VERSION()' 2>/dev/null)
+if [ -z "$server_version" ]; then
+	echo "Could not read the database server version from $db_host." >&2
+	exit 1
+fi
+
+case "$server_version" in
+	*MariaDB*) ;;
+	*) tag_args+=(--tags='~@require-mariadb') ;;
+esac
+exec vendor/bin/run-behat-tests "${tag_args[@]}" "$@"

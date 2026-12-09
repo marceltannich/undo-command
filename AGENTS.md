@@ -23,22 +23,37 @@ undo-command.php              Package bootstrap: registers the undo command and 
 src/
   Command.php                 wp undo enable|disable (list|show|last|revert|prune planned)
   Journal.php                 The only class that reads and writes the journal tables; creates and checks them
+  Journal_Structure.php       Compares an existing journal table with its definition, without queries
   Statement.php               Classification, literal masking, WHERE and SET extraction
-  Recorder.php                Starts recording in after_wp_load, watches the query filter, closes the entry on shutdown
+  Recorder.php                Starts recording in after_wp_load, routes each statement of the query filter, settles the previous one
+  Pending_Statement.php       The last statement until it is settled, and whether wpdb has sent it
+  Run_Checks.php              The checks on every run, before recording starts
+  Session.php                 The session check of the first write, staleness, when package queries may run
+  Package_Queries.php         Runs the package's own queries; the re-entrancy guard
+  Sent_Statements.php         Which statement wpdb really sent (later filters, reads of other objects)
+  Entry.php                   The entry's state and its writes: reasons, held rows, warnings
+  Entry_Closer.php            The two-step close at shutdown
+  Row_Recorder.php            Checks before a before-image read, the result check, the closing checks
+  Before_Image.php            Reads rows before a write in groups bounded by bytes, keeps and writes them
+  After_Image.php             Reads and hashes every recorded row at close, writes hashes and operations
+  Key_Queries.php             The SQL of row reads: key pages, reads by key, exact key literals
+  Table_Details.php           Keys, columns, triggers and foreign keys of a table, once per command
+  Row_Image.php               Encoding of before_data and pk_json, and the after-hash
+  Recording_Limits.php        The size limit and the memory guard
   Command_Line.php            Builds the stored command line and masks secrets
   Sensitive_Arguments.php     Finds the arguments a command's synopsis marks sensitive
-  Excluded_Writes.php         Decides which statements are excluded
+  Excluded_Writes.php         Decides which statements and rows are excluded
   Database_State.php          Saves and restores wpdb's state around the package's own queries
   Transaction_State.php       Tracks whether a transaction may be open
   Output.php                  Sends warnings, the "Recorded as" line and --debug=undo lines to WP-CLI
-  Before_Image.php            Planned: reads rows before a write
   Conflicts.php               Planned: compares current rows with recorded after-images
   Restorer.php                Planned: applies an undo
-  Retention.php               Planned: pruning and size limits
+  Retention.php               Planned: pruning
 tests/
   corpus/statements/          SQL statements and their expected classification
   phpunit/unit/               No database
   phpunit/integration/        WordPress test suite
+  bin/run-behat               Runs Behat; leaves out scenarios tagged for another WP-CLI version or database server
   bench/
 features/                     Behat scenarios
 ```

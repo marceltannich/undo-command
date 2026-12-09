@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_status = 'draft' /* ROW_COUNT() */ WHERE ID = 1

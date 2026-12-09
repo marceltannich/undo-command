@@ -8,7 +8,7 @@ Feature: Scripts run with wp eval and wp eval-file are recorded
     And I run `wp db query "SELECT command, status, partial_reasons FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      eval ***	partial	["unsupported_statement"]
+      eval ***	ready	NULL
       """
 
   Scenario: wp eval-file is recorded, although it loads WordPress itself
@@ -25,7 +25,7 @@ Feature: Scripts run with wp eval and wp eval-file are recorded
     And I run `wp db query "SELECT command, status FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      eval-file script.php	partial
+      eval-file script.php	ready
       """
 
   Scenario: A password in an associative argument is stored masked
@@ -41,11 +41,11 @@ Feature: Scripts run with wp eval and wp eval-file are recorded
 
   Scenario: An argument that the command's synopsis marks sensitive is stored masked
     Given a WP install
-    And a wp-content/mu-plugins/undo-qa-code-command.php file:
+    And a wp-content/mu-plugins/undo-test-code-command.php file:
       """
       <?php
       if ( defined( 'WP_CLI' ) && WP_CLI ) {
-        class Undo_QA_Code_Command {
+        class Undo_Test_Code_Command {
           /**
            * Stores a label.
            *
@@ -68,12 +68,12 @@ Feature: Scripts run with wp eval and wp eval-file are recorded
             WP_CLI::success( 'Stored.' );
           }
         }
-        WP_CLI::add_command( 'undo-qa-code', 'Undo_QA_Code_Command' );
+        WP_CLI::add_command( 'undo-test-code', 'Undo_Test_Code_Command' );
       }
       """
 
     When I try `wp undo enable`
-    And I run `wp undo-qa-code Example --code=4242-qa --note=visible`
+    And I run `wp undo-test-code Example --code=4242-qa --note=visible`
     Then STDOUT should contain:
       """
       Success: Stored.
@@ -82,5 +82,5 @@ Feature: Scripts run with wp eval and wp eval-file are recorded
     When I run `wp db query "SELECT command FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      undo-qa-code Example --code=*** --note=visible
+      undo-test-code Example --code=*** --note=visible
       """

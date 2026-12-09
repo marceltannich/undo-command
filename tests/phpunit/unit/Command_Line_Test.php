@@ -225,9 +225,9 @@ final class Command_Line_Test extends TestCase {
 
 	public function test_arguments_marked_sensitive_in_the_synopsis_are_masked() {
 		$this->assertSame(
-			'qa-command one *** *** --code=*** --label=x',
+			'test-command one *** *** --code=*** --label=x',
 			Command_Line::mask(
-				array( 'qa-command', 'one', 'two', 'three' ),
+				array( 'test-command', 'one', 'two', 'three' ),
 				array(
 					'code'  => 'abc',
 					'label' => 'x',

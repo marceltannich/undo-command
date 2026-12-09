@@ -1,0 +1,1 @@
+UPDATE wp_posts SET `found_rows` = 1 WHERE ID = 1

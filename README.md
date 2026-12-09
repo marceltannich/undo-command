@@ -2,7 +2,7 @@
 
 **Undo for WP-CLI.** Every WP-CLI command that changes the database is recorded, row by row. When a command did something you did not mean, `wp undo last` puts back exactly the rows it changed and nothing else.
 
-> Status: in development. This README describes the planned 1.0.0 release. Today, after `wp undo enable`, each command that writes through `$wpdb` gets a journal entry that says what was not recorded. No rows are recorded yet, and nothing can be undone yet; see [docs/roadmap.md](docs/roadmap.md).
+> Status: in development. This README describes the planned 1.0.0 release. Today, after `wp undo enable`, single-table `UPDATE` and `DELETE` statements are recorded row by row; inserts and upserts are not recorded yet and make the entry partial. Nothing can be undone yet; see [docs/roadmap.md](docs/roadmap.md).
 
 ## The problem
 
@@ -63,21 +63,37 @@ Being clear about this matters more than any feature.
 - **Statements 1.0.0 does not handle yet.** Schema changes (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`), `REPLACE`, multi-row inserts, multi-table updates and deletes, `INSERT ... SELECT`, `INSERT IGNORE`, inserts whose values are not plain values (such as `NOW()` or `DEFAULT`), `SET` statements other than `SET autocommit`, `UPDATE` or `DELETE` with `LIMIT`, and transactions a command opens itself. They mark the entry partial. The full list is in [docs/design.md](docs/design.md#shapes-that-are-anything-else-in-100). With `LIMIT`, MySQL and MariaDB do not reliably change the rows a preceding read returned, so the package cannot know which rows it should keep.
 - **`UPDATE` or `DELETE` whose `WHERE` may pick other rows when it runs again.** The package reads the rows with the statement's own `WHERE`. If the `WHERE` uses variables, `NOW()`, `RAND()`, `UUID()`, sequences or stored functions, the entry is marked partial.
 - **Writes made inside a read.** A `SELECT` that calls a stored function or reads a sequence (`NEXTVAL()`, `NEXT VALUE FOR`) can change rows. The package recognises a read by its first word and looks no further, so those writes are not recorded.
-- **Connections that change how SQL is read.** With the SQL mode `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES` or `ORACLE`, or a character set other than `utf8mb4`, `utf8mb3`, `utf8`, `latin1` or `ascii`, the package cannot read statements safely. Every write then marks the entry partial, with the reason `sql_mode` or `charset`. A change to the connection made with `mysqli` directly, past `$wpdb`, is not noticed.
+- **Connections that change how SQL is read.** With the SQL mode `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES` or `ORACLE`, or a character set other than `utf8mb4`, `utf8mb3`, `utf8`, `latin1` or `ascii`, the package cannot read statements safely. Every write then marks the entry partial, with the reason `sql_mode` or `charset`. The package reads rows only while the connection returns text as `utf8mb4`, WordPress's default, so that every text in an entry is UTF-8. A write while the connection returns another character set, `latin1` results for a `latin1` table included, makes the entry partial with `charset`. Columns in a character set other than `utf8mb4`, `utf8mb3`, `latin1`, `ascii` and `binary` (such as `cp932`, `sjis` or `swe7`) make the entry partial with `charset` too, because some of their characters do not convert to Unicode and back unchanged. When the connection is changed past `$wpdb` after the command's last write (`wpdb::set_charset()`, `$wpdb->select()`, a time zone change), the rows get no after-image, and the entry is partial: with `charset` when the connection no longer returns `utf8mb4`, with `other_connection` when it uses another database, and with `unsupported_statement` when a recorded table has a `TIMESTAMP` column and the time zone is no longer UTC. A change to the connection made with `mysqli` directly, past `$wpdb`, is not noticed while the command runs.
 - **Tables without a primary key.** Rows in such tables cannot be identified safely, so writes to them make the entry partial.
-- **Changes by other processes while the command runs.** The package reads a row just before the command writes it and again when the command ends. If a browser request, a cron run or another command changes that row in between, its change is counted as part of your command, and an undo removes it too. If such a change alters how many rows a statement hits, the entry is marked partial; if one row stops matching and another starts matching at the same moment, it goes unnoticed. Run large commands when the site is quiet.
+- **Primary keys of some types.** The package reads rows in key order and finds them again by key, so it needs keys that compare exactly as the server prints them: integers, `DECIMAL`, `DATE`, `DATETIME`, text and binary strings. A key column of another type (`FLOAT`, `DOUBLE`, `ENUM`, `SET`, `BIT`, `JSON`, `TIMESTAMP`, `YEAR`, `TIME`, spatial types), a generated key column, or one with `ON UPDATE` makes the entry partial. So does a date key with a zero year, month or day, such as `2020-00-00`, which the server cannot be asked for again.
+- **Tables with an invisible column.** WordPress creates no invisible columns, and 1.0.0 does not record them. A write to a table with one makes the entry partial with `unsupported_statement`.
+- **Temporary tables.** A temporary table with the name of a real table hides the real one for the command. A write to it makes the entry partial, so that an undo can never write its rows into the real table.
+- **Triggers and cascading foreign keys.** A trigger, or a foreign key of another table with `ON UPDATE` or `ON DELETE` set to `CASCADE`, `SET NULL` or `SET DEFAULT`, writes rows the package does not see. A write that fires one makes the entry partial. Triggers and foreign keys that the WordPress database user cannot see in `information_schema` are not detected.
+- **Other database connections.** A plugin's own `wpdb` object, a second database, or a write after `$wpdb->select()` switched to another database: the package records only `$wpdb`'s own connection and database, and such a write makes the entry partial with the reason `other_connection`. A plugin that opens its own `mysqli` connection is not seen at all.
+- **`TIMESTAMP` columns outside UTC.** A `TIMESTAMP` value prints in the session's time zone, and the entry keeps the printed value. Unless the session's time zone is UTC (`+00:00`, `UTC`, or `SYSTEM` on a server whose system time zone is `UTC`), a write to a table with a `TIMESTAMP` column makes the entry partial. A server that reports its system time zone as `GMT` does not count: it can be in a zone that moves to summer time.
+- **Writes inside a transaction.** While a transaction the command opened may be open (also with autocommit off), the package reads no rows: a read inside the transaction could change which data the command's own reads see. Those writes are missing from the entry, which is partial with `transaction`.
+- **Changes by other processes while the command runs.** The package reads a row just before the command writes it and again when the command ends. If a browser request, a cron run or another command changes that row in between, its change is counted as part of your command, and an undo removes it too. If such a change alters how many rows a statement hits, or deletes a row the command only updated, the entry is marked partial. Two cases go unnoticed:
+  - Between the package's read and a `DELETE`, another process deletes one matching row and makes another one match. An undo then brings back the row the other process deleted and does not restore the other one.
+  - Between the package's read and an `UPDATE`, another process changes one matching row so that it no longer matches and makes another one match. An undo then removes the other process's change and does not restore the row the command changed.
+
+  The gap lasts from the package's read to the write, and is longer for statements that hit many rows. Run large commands when the site is quiet.
+- **An option renamed to a transient and then deleted.** Transients are not recorded. If one command renames an option to a transient name and then deletes it, the entry is marked partial with `rows_mismatch`, although nothing was missed.
 - **Scheduled events, after WP-Cron has run.** The `cron` option, which holds all scheduled events, is recorded. WP-Cron rewrites it every time it runs, often within minutes to an hour, and from then on an undo of an entry that changed scheduled events stops with a conflict. If WP-Cron ran while the command itself was running, the entry is marked partial straight away.
 - **Commands that were killed.** If a command is stopped by Ctrl+C, `kill` or a timeout that sends a signal, the writes it made until then stay in the database and its entry is never closed. Such an entry cannot be undone. Commands that end with an error or a PHP fatal error are closed normally, except in the case below.
 - **A PHP fatal error in a terminal, on WP-CLI 3.** WP-CLI 3 then asks whether to run the command again without plugins and themes. If you answer no, the process ends with exit code 0 and the entry is never closed, so it cannot be undone. If you answer yes, or `WP_CLI_ERROR_RERUN=yes` is set, the command runs a second time as an entry of its own and repeats the writes the first run made before the error. The first entry is never closed either. Scripts, cron jobs and CI runs without a terminal get no prompt.
 - **Multisite.** 1.0.0 supports single sites only; `wp undo enable` refuses on a network.
 - **SQLite.** 1.0.0 supports MySQL and MariaDB only; `wp undo enable` refuses on a site that uses SQLite, or any other database that WordPress does not reach through PHP's `mysqli` extension.
-- **Very large commands.** Above the size limit (256 MB of recorded rows) recording stops, you get a warning, and the entry is marked partial. For a full-site search-replace on a large database, take a `wp db export` as well.
+- **Very large commands.** Above the size limit (256 MB of recorded rows) recording stops, you get a warning, and the entry is marked partial. Recording also stops, with its own warning, before the package's work could take PHP past its `memory_limit`: when the process gets within 32 MB or a quarter of the limit, whichever is larger. The package checks this before it fetches rows, before it encodes a row for the journal and before each journal write. A single row larger than 8 MB before the command writes it, or larger than the database's `max_allowed_packet` allows in one write, stops recording the same way. A row the command makes larger than 8 MB does not: at the end it is only read to compute a checksum, which only the memory check can stop. The command itself always finishes. With `memory_limit` at `-1` the memory check never stops recording. For a full-site search-replace on a large database, take a `wp db export` as well. The warnings, one per command:
+  - `Warning: The undo entry reached the size limit of 256 MB. Recording stopped; the entry is marked partial.`
+  - `Warning: PHP's memory limit is close. Recording stopped; the entry is marked partial.`
+  - `Warning: A row larger than 8 MB cannot be recorded. Recording stopped; the entry is marked partial.`
+  - `Warning: A row does not fit into one journal write under the server's max_allowed_packet. Recording stopped; the entry is marked partial.`
 
 A partial entry can still be inspected with `wp undo show`, but 1.0.0 does not restore it, so you never get half an undo by accident.
 
 ## Installation
 
-Requires WP-CLI 2.8 or newer, PHP 7.4 or newer, WordPress 6.0 or newer, and MySQL 8.0+ or MariaDB 10.6+ (the versions it is tested on).
+Requires WP-CLI 2.8 or newer, PHP 7.4 or newer, WordPress 6.0 or newer, and MySQL 8.0.17 or newer or MariaDB 10.6 or newer. The tests run on MySQL 8.0 and MariaDB 10.6. MySQL needs 8.0.17 because the package reads `FLOAT` and `DOUBLE` columns with `CAST(... AS DOUBLE)`.
 
 ```bash
 wp package install https://github.com/marceltannich/undo-command.git
@@ -125,7 +141,15 @@ The journal keeps a copy of the rows a command changed or deleted. If you delete
 wp undo prune 17
 ```
 
-The development version stores no rows yet. It has no retention and no `prune` either: its entries stay until the journal tables are dropped.
+Updated and deleted rows are kept whole, including the columns the command did not change: a password hash when only a display name changed, or the value of an option that holds an API key. The development version has no retention and no `prune` yet: its entries stay until the journal tables are dropped. To remove the recorded data, drop the two journal tables, named after the site's table prefix (here `wp_`):
+
+```bash
+wp db query "DROP TABLE wp_undo_entries, wp_undo_rows"
+```
+
+`wp undo enable` creates them again, empty.
+
+Backups and database dumps include the journal tables. A query logger that watches the `query` filter sees the package's own queries, and the journal writes among them carry the recorded rows (as hexadecimal text). With `SAVEQUERIES` on, the package takes its own queries out of `$wpdb->queries` again after each of its reads and writes. `get_num_queries()` does not count them either.
 
 The journal also stores the command line of each entry, with secrets masked as `***`. A secret word is any of `pass`, `pwd`, `key`, `token`, `secret`, `salt`, `credential`, `auth`, `private`, `license`, `licence`, `dsn`, `cookie` and `session`, in any case. Masked are:
 
@@ -144,7 +168,7 @@ The journal lives in the same database as the data it copies, so it is not expos
 
 The package skeleton and the test setup exist: Composer configuration, coding standards, `wp undo enable` and `wp undo disable`, unit, integration and Behat suites, and a CI workflow.
 
-After `wp undo enable`, every command that writes through `$wpdb` gets one journal entry with its masked command line, the reasons it is partial and the number of excluded writes. On a terminal it prints `Recorded as undo entry N (partial: ...)`. No rows are recorded yet, so every entry is partial and nothing can be undone yet: `wp help undo` says so, and `wp undo enable` ends with the warning `This version cannot undo anything yet.`
+After `wp undo enable`, every command that writes through `$wpdb` gets one journal entry with its masked command line, the reasons it is partial and the number of excluded writes. Single-table `UPDATE` and `DELETE` statements are recorded row by row, with the rows from before and a hash of the rows the command left; an entry whose writes are all such statements is `ready`, and the terminal shows `Recorded as undo entry N.` Inserts and upserts are not recorded yet and make the entry partial (`Recorded as undo entry N (partial: ...)`). Nothing can be undone yet: `wp help undo` says so, and `wp undo enable` ends with the warning `This version cannot undo anything yet.`
 
 To run the tests on your machine, follow [Running the tests locally](docs/testing.md#running-the-tests-locally). Coding standards, test strategy and CI are described in [docs/testing.md](docs/testing.md), and the conventions for contributors and coding agents are in [AGENTS.md](AGENTS.md).
 

@@ -37,6 +37,13 @@ final class Fake_Database {
 	public $queries = array();
 
 	/**
+	 * How many queries were sent, as wpdb counts them.
+	 *
+	 * @var int
+	 */
+	public $num_queries = 0;
+
+	/**
 	 * The session variables the session query returns.
 	 *
 	 * @var array
@@ -47,7 +54,24 @@ final class Fake_Database {
 		'character_set_connection' => 'utf8mb4',
 		'lower_case_table_names'   => '0',
 		'autocommit'               => '1',
+		'character_set_results'    => 'utf8mb4',
+		'database_name'            => '',
 	);
+
+	/**
+	 * What SELECT DATABASE() returns. Empty, so that journal queries stay unqualified.
+	 *
+	 * @var string
+	 */
+	public $database_name = '';
+
+	/**
+	 * Tables the fake knows rows and details of, see add_table(). Lookups of
+	 * any other table find nothing.
+	 *
+	 * @var array[]
+	 */
+	public $tables = array();
 
 	/**
 	 * What SELECT LAST_INSERT_ID() returns.
@@ -114,12 +138,19 @@ final class Fake_Database {
 		if ( false !== strpos( $query, '@@SESSION.sql_mode' ) ) {
 			return $this->session;
 		}
+		if ( false !== strpos( $query, '@@SESSION.character_set_results' ) ) {
+			// The session read again at close.
+			return array_merge( $this->session, array( 'database_name' => $this->database_name ) );
+		}
 		return null;
 	}
 
 	public function get_var( $query ) {
 		if ( ! $this->run( $query ) ) {
 			return null;
+		}
+		if ( false !== strpos( $query, 'SELECT DATABASE()' ) ) {
+			return $this->database_name;
 		}
 		if ( false !== strpos( $query, 'SELECT LAST_INSERT_ID()' ) ) {
 			return (string) $this->last_insert_id;
@@ -160,6 +191,205 @@ final class Fake_Database {
 			return 1;
 		}
 		return 0;
+	}
+
+	public function __construct() {
+		$this->add_table(
+			'wp_options',
+			array(
+				'option_id'    => 'int',
+				'option_name'  => 'utf8mb4',
+				'option_value' => 'utf8mb4',
+				'autoload'     => 'utf8mb4',
+			),
+			array( 'option_id' ),
+			array(
+				array(
+					'option_id'    => '1',
+					'option_name'  => 'blogname',
+					'option_value' => 'Before',
+					'autoload'     => 'on',
+				),
+			)
+		);
+		$this->add_table(
+			'wp_posts',
+			array(
+				'ID'          => 'int',
+				'post_title'  => 'utf8mb4',
+				'post_status' => 'utf8mb4',
+			),
+			array( 'ID' ),
+			array(
+				array(
+					'ID'          => '1',
+					'post_title'  => 'Example',
+					'post_status' => 'publish',
+				),
+			)
+		);
+		$this->add_table(
+			'wp_postmeta',
+			array(
+				'meta_id' => 'int',
+				'post_id' => 'int',
+				'note'    => 'utf8mb4',
+			),
+			array( 'meta_id' ),
+			array(
+				array(
+					'meta_id' => '1',
+					'post_id' => '1',
+					'note'    => 'x',
+				),
+			)
+		);
+	}
+
+	/**
+	 * Adds a table. $columns maps names to `int` for an integer column or a
+	 * character set; $rows are rows as wpdb returns them, in key order.
+	 */
+	public function add_table( $table_name, array $columns, array $primary_key, array $rows = array(), array $triggers = array(), array $cascades = array() ) {
+		$this->tables[ $table_name ] = array(
+			'columns'     => $columns,
+			'primary_key' => $primary_key,
+			'rows'        => $rows,
+			'triggers'    => $triggers,
+			'cascades'    => $cascades,
+		);
+	}
+
+	public function get_results( $query, $output = 'OBJECT' ) {
+		if ( 'ARRAY_A' !== $output ) {
+			throw new \LogicException( 'The fake database only returns rows as ARRAY_A.' );
+		}
+		if ( ! $this->run( $query ) ) {
+			return null;
+		}
+
+		if ( false !== strpos( $query, 'information_schema.COLUMNS' ) ) {
+			$rows = array();
+			foreach ( $this->tables as $table_name => $table ) {
+				if ( false === stripos( $query, "'" . $table_name . "'" ) ) {
+					continue;
+				}
+				foreach ( $table['columns'] as $column_name => $kind ) {
+					$rows[] = array(
+						'table_name'     => $table_name,
+						'column_name'    => $column_name,
+						'character_set'  => 'int' === $kind ? null : $kind,
+						'collation_name' => 'int' === $kind ? null : $kind . '_general_ci',
+						'data_type'      => 'int' === $kind ? 'bigint' : 'varchar',
+						'extra'          => '',
+					);
+				}
+			}
+			return $rows;
+		}
+		if ( 0 === strpos( $query, 'SHOW KEYS FROM ' ) ) {
+			$table = $this->table_in( $query );
+			$rows  = array();
+			foreach ( null === $table ? array() : $table['primary_key'] as $position => $column_name ) {
+				$rows[] = array(
+					'Key_name'     => 'PRIMARY',
+					'Non_unique'   => '0',
+					'Seq_in_index' => (string) ( $position + 1 ),
+					'Column_name'  => $column_name,
+				);
+			}
+			return $rows;
+		}
+		if ( 0 === strpos( $query, 'SHOW CREATE TABLE ' ) ) {
+			return array( array( 'Create Table' => 'CREATE TABLE `fake` (`id` int)' ) );
+		}
+		if ( false !== strpos( $query, 'information_schema.TRIGGERS' ) || false !== strpos( $query, 'information_schema.REFERENTIAL_CONSTRAINTS' ) ) {
+			$rows = array();
+			foreach ( $this->tables as $table_name => $table ) {
+				if ( false === strpos( $query, "'" . $table_name . "'" ) ) {
+					continue;
+				}
+				if ( false !== strpos( $query, 'TRIGGERS' ) ) {
+					foreach ( $table['triggers'] as $event ) {
+						$rows[] = array(
+							'table_name' => $table_name,
+							'event'      => $event,
+						);
+					}
+				} else {
+					foreach ( $table['cascades'] as $event ) {
+						$rows[] = array(
+							'table_name'  => $table_name,
+							'update_rule' => 'UPDATE' === $event ? 'CASCADE' : 'RESTRICT',
+							'delete_rule' => 'DELETE' === $event ? 'CASCADE' : 'RESTRICT',
+						);
+					}
+				}
+			}
+			return $rows;
+		}
+		if ( 0 === strpos( $query, 'SELECT ' ) ) {
+			return $this->rows_by_key( $query );
+		}
+		return array();
+	}
+
+	/**
+	 * Rows of a table with a single-column integer key: a key page after
+	 * `key > n`, or the rows whose keys are listed in `key IN (...)`, at most
+	 * 500. The statement's WHERE is not evaluated, so a key page holds every
+	 * row of the table.
+	 */
+	private function rows_by_key( $query ) {
+		$table = $this->table_in( $query );
+		if ( null === $table ) {
+			return array();
+		}
+		$key_column = $table['primary_key'][0];
+		$quoted_key = '`' . $key_column . '`';
+		$listed     = null;
+		if ( preg_match( '/' . preg_quote( $quoted_key, '/' ) . ' IN \(([-0-9, ]*)\)/', $query, $in_list ) ) {
+			$listed = array_map( 'trim', explode( ',', $in_list[1] ) );
+		}
+		$after = preg_match( '/' . preg_quote( $quoted_key, '/' ) . ' > (-?[0-9]+)/', $query, $after_key ) ? (int) $after_key[1] : null;
+
+		$rows = array();
+		foreach ( $table['rows'] as $row ) {
+			$key = (int) $row[ $key_column ];
+			if ( null !== $listed && ! in_array( (string) $key, $listed, true ) ) {
+				continue;
+			}
+			if ( null === $listed && null !== $after && $key <= $after ) {
+				continue;
+			}
+			if ( false !== strpos( $query, 'undo_command_row_bytes' ) ) {
+				$row['undo_command_row_bytes'] = (string) strlen( implode( '', $row ) );
+				if ( isset( $row['option_name'] ) ) {
+					$row['undo_command_option_name'] = $row['option_name'];
+				}
+			}
+			$rows[] = $row;
+			if ( 500 === count( $rows ) ) {
+				break;
+			}
+		}
+		return $rows;
+	}
+
+	private function table_in( $query ) {
+		foreach ( $this->tables as $table_name => $table ) {
+			if ( false !== strpos( $query, '`' . $table_name . '`' ) ) {
+				return $table;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Applies an `incompatible_sql_modes` callback from inside this object, as wpdb::set_sql_mode() does.
+	 */
+	public function apply_incompatible_sql_modes( callable $callback, array $modes ) {
+		return call_user_func( $callback, $modes );
 	}
 
 	public function queries_starting_with( $prefix ) {

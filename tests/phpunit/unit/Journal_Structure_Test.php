@@ -3,6 +3,7 @@
 namespace Tannich\Undo_Command\Tests\Unit;
 
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Journal_Structure;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 /**
@@ -36,8 +37,8 @@ final class Journal_Structure_Test extends TestCase {
 			self::column( 'id', 'bigint unsigned', 'NO', null, 'auto_increment' ),
 			self::column( 'entry_id', 'bigint unsigned', 'NO', null ),
 			self::column( 'seq', 'int unsigned', 'NO', null ),
-			self::column( 'table_name', 'varchar(64)', 'NO', null ),
-			self::column( 'pk_json', 'varchar(255)', 'NO', null ),
+			self::column( 'table_name', 'varbinary(255)', 'NO', null ),
+			self::column( 'pk_json', 'varbinary(255)', 'NO', null ),
 			self::column( 'operation', 'char(1)', 'NO', null ),
 			self::column( 'before_data', 'longblob', 'YES', null ),
 			self::column( 'after_hash', 'binary(20)', 'YES', null ),
@@ -112,15 +113,15 @@ final class Journal_Structure_Test extends TestCase {
 	}
 
 	public function test_the_design_as_mysql_reports_it_matches() {
-		$this->assertSame( '', Journal::structure_difference( 'undo_rows', self::BASE_TABLE, self::rows_columns_as_mysql_reports_them(), self::rows_keys() ) );
+		$this->assertSame( '', Journal_Structure::difference( 'undo_rows', self::BASE_TABLE, self::rows_columns_as_mysql_reports_them(), self::rows_keys() ) );
 	}
 
 	public function test_the_design_as_mariadb_reports_it_matches() {
-		$this->assertSame( '', Journal::structure_difference( 'undo_entries', self::MARIADB_TABLE, self::entries_columns_as_mariadb_reports_them(), self::entries_keys() ) );
+		$this->assertSame( '', Journal_Structure::difference( 'undo_entries', self::MARIADB_TABLE, self::entries_columns_as_mariadb_reports_them(), self::entries_keys() ) );
 	}
 
 	public function test_key_parts_in_any_row_order_match() {
-		$this->assertSame( '', Journal::structure_difference( 'undo_rows', self::BASE_TABLE, self::rows_columns_as_mysql_reports_them(), array_reverse( self::rows_keys() ) ) );
+		$this->assertSame( '', Journal_Structure::difference( 'undo_rows', self::BASE_TABLE, self::rows_columns_as_mysql_reports_them(), array_reverse( self::rows_keys() ) ) );
 	}
 
 	public function test_mysql_8_upper_case_engine_name_from_a_lower_case_create_matches() {
@@ -129,7 +130,7 @@ final class Journal_Structure_Test extends TestCase {
 			'engine'     => 'innodb',
 		);
 
-		$this->assertSame( '', Journal::structure_difference( 'undo_rows', $table, self::rows_columns_as_mysql_reports_them(), self::rows_keys() ) );
+		$this->assertSame( '', Journal_Structure::difference( 'undo_rows', $table, self::rows_columns_as_mysql_reports_them(), self::rows_keys() ) );
 	}
 
 	public function data_differences() {
@@ -172,9 +173,9 @@ final class Journal_Structure_Test extends TestCase {
 			'column type'                         => array(
 				'undo_rows',
 				self::BASE_TABLE,
-				self::replace_column( $rows_columns, 'pk_json', self::column( 'pk_json', 'varchar(20)', 'NO', null ) ),
+				self::replace_column( $rows_columns, 'pk_json', self::column( 'pk_json', 'varbinary(20)', 'NO', null ) ),
 				$rows_keys,
-				'column pk_json is varchar(20), expected varchar(255)',
+				'column pk_json is varbinary(20), expected varbinary(255)',
 			),
 			'signed integer'                      => array(
 				'undo_entries',
@@ -326,12 +327,12 @@ final class Journal_Structure_Test extends TestCase {
 				array_slice( $entries_keys, 0, 1 ),
 				'missing key blog_status',
 			),
-			'varchar widened'                     => array(
+			'text instead of bytes'               => array(
 				'undo_rows',
 				self::BASE_TABLE,
 				self::replace_column( $rows_columns, 'table_name', self::column( 'table_name', 'varchar(255)', 'NO', null ) ),
 				$rows_keys,
-				'column table_name is varchar(255), expected varchar(64)',
+				'column table_name is varchar(255), expected varbinary(255)',
 			),
 			'text narrowed to tinytext'           => array(
 				'undo_entries',
@@ -442,7 +443,7 @@ final class Journal_Structure_Test extends TestCase {
 	 * @dataProvider data_differences
 	 */
 	public function test_names_the_first_difference( $journal_table, $table_row, $column_rows, $index_rows, $expected_difference ) {
-		$this->assertSame( $expected_difference, Journal::structure_difference( $journal_table, $table_row, $column_rows, $index_rows ) );
+		$this->assertSame( $expected_difference, Journal_Structure::difference( $journal_table, $table_row, $column_rows, $index_rows ) );
 	}
 
 	public function test_text_columns_widened_by_a_character_set_conversion_match() {
@@ -452,7 +453,7 @@ final class Journal_Structure_Test extends TestCase {
 			self::column( 'partial_reasons', 'longtext', 'YES', 'NULL' )
 		);
 
-		$this->assertSame( '', Journal::structure_difference( 'undo_entries', self::MARIADB_TABLE, $columns, self::entries_keys() ) );
+		$this->assertSame( '', Journal_Structure::difference( 'undo_entries', self::MARIADB_TABLE, $columns, self::entries_keys() ) );
 	}
 
 	public function data_attachments() {
@@ -516,7 +517,7 @@ final class Journal_Structure_Test extends TestCase {
 	public function test_constraints_and_triggers_are_differences( $attachment_rows, $expected_difference ) {
 		$this->assertSame(
 			$expected_difference,
-			Journal::structure_difference( 'undo_rows', self::BASE_TABLE, self::rows_columns_as_mysql_reports_them(), self::rows_keys(), $attachment_rows )
+			Journal_Structure::difference( 'undo_rows', self::BASE_TABLE, self::rows_columns_as_mysql_reports_them(), self::rows_keys(), $attachment_rows )
 		);
 	}
 
@@ -529,7 +530,7 @@ final class Journal_Structure_Test extends TestCase {
 			),
 		);
 
-		$this->assertSame( 'column seq is int, expected int unsigned', Journal::structure_difference( 'undo_rows', self::BASE_TABLE, $columns, self::rows_keys(), $trigger ) );
+		$this->assertSame( 'column seq is int, expected int unsigned', Journal_Structure::difference( 'undo_rows', self::BASE_TABLE, $columns, self::rows_keys(), $trigger ) );
 	}
 
 	public function test_a_view_is_named_before_anything_else_is_compared() {
@@ -538,7 +539,7 @@ final class Journal_Structure_Test extends TestCase {
 			'engine'     => null,
 		);
 
-		$this->assertSame( 'it is a view', Journal::structure_difference( 'undo_rows', $view, array(), array() ) );
+		$this->assertSame( 'it is a view', Journal_Structure::difference( 'undo_rows', $view, array(), array() ) );
 	}
 
 	public function test_names_match_exactly_when_lower_case_table_names_is_0() {

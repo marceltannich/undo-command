@@ -237,7 +237,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 
 	// The entry.
 
-	public function test_the_entry_holds_the_designed_columns_and_closes_partial() {
+	public function test_the_entry_holds_the_designed_columns_and_closes_ready_when_every_write_was_recorded() {
 		global $wpdb;
 		wp_set_current_user( 1 );
 		$before = gmdate( 'Y-m-d H:i:s', time() - 1 );
@@ -258,12 +258,12 @@ final class Recorder_Test extends WP_UnitTestCase {
 		$this->assertGreaterThanOrEqual( $before, $entry['started_at'] );
 		$this->assertLessThanOrEqual( $entry['finished_at'], $entry['started_at'] );
 		$this->assertLessThanOrEqual( $after, $entry['finished_at'] );
-		$this->assertSame( Journal::STATUS_PARTIAL, $entry['status'] );
-		$this->assertSame( '["unsupported_statement"]', $entry['partial_reasons'] );
+		$this->assertSame( Journal::STATUS_READY, $entry['status'] );
+		$this->assertNull( $entry['partial_reasons'] );
 		$this->assertSame( '1', $entry['excluded_count'] );
-		$this->assertSame( '0', $entry['row_count'] );
+		$this->assertSame( '1', $entry['row_count'] );
 		$this->assertNull( $entry['undone_by'] );
-		$this->assertSame( array( sprintf( 'Recorded as undo entry %d (partial: unsupported_statement).', $entry['id'] ) ), $this->output_of_kind( 'log' ) );
+		$this->assertSame( array( sprintf( 'Recorded as undo entry %d.', $entry['id'] ) ), $this->output_of_kind( 'log' ) );
 		$this->assertSame( 'after', get_option( self::TEST_OPTION ), 'The command must run as without the package.' );
 	}
 
@@ -437,7 +437,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 
 		$recorder->close();
 
-		$this->assertSame( '["transaction","unsupported_statement"]', $this->committed_entry_reasons() );
+		$this->assertSame( '["transaction"]', $this->committed_entry_reasons() );
 		$this->assertSame( 'partial', $this->committed_value( 'SELECT status FROM ' . Statement::quote_identifier( ( new Journal( $wpdb ) )->entries_table() ) ) );
 		$this->assertSame( 'inside', $this->committed_test_option() );
 	}
@@ -451,7 +451,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 		$wpdb->query( 'ROLLBACK' );
 		$wpdb->get_var( 'SELECT 1' );
 
-		$this->assertSame( '["transaction","unsupported_statement"]', $this->committed_entry_reasons() );
+		$this->assertSame( '["transaction"]', $this->committed_entry_reasons() );
 		$this->assertSame( 'before', $this->committed_test_option() );
 		$recorder->close();
 	}
@@ -465,7 +465,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 		$recorder->close();
 
 		$this->assertSame( 'before', $this->committed_test_option(), 'The user\'s update is rolled back, as when the connection closes.' );
-		$this->assertSame( '["transaction","unsupported_statement"]', $this->committed_entry_reasons() );
+		$this->assertSame( '["transaction"]', $this->committed_entry_reasons() );
 		$this->assertSame( 'partial', $this->entries()[0]['status'] );
 	}
 
@@ -478,7 +478,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 		$recorder->close();
 
 		$this->assertSame( 'before', $this->committed_test_option() );
-		$this->assertSame( '["transaction","unsupported_statement"]', $this->committed_entry_reasons() );
+		$this->assertSame( '["transaction"]', $this->committed_entry_reasons() );
 		$this->assertNotNull( $this->committed_value( 'SELECT finished_at FROM ' . Statement::quote_identifier( ( new Journal( $wpdb ) )->entries_table() ) ) );
 	}
 
@@ -488,7 +488,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 		global $wpdb;
 		$entries_table = ( new Journal( $wpdb ) )->entries_table();
 		$breaker       = static function ( $query ) use ( $entries_table ) {
-			return 0 === strpos( $query, 'INSERT INTO `' . $entries_table . '`' ) ? 'INSERT INTO no_such_table_for_qa VALUES (1)' : $query;
+			return 0 === strpos( $query, 'INSERT INTO ' ) && false !== strpos( $query, '`' . $entries_table . '` (' ) ? 'INSERT INTO no_such_table_for_tests VALUES (1)' : $query;
 		};
 		add_filter( 'query', $breaker, 10 );
 
@@ -500,7 +500,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 		$warnings = $this->output_of_kind( 'warning' );
 		$this->assertCount( 1, $warnings );
 		$this->assertStringStartsWith( 'wp undo could not record this command: ', $warnings[0] );
-		$this->assertStringContainsString( 'no_such_table_for_qa', $warnings[0] );
+		$this->assertStringContainsString( 'no_such_table_for_tests', $warnings[0] );
 		$this->assertSame( array(), $this->entries() );
 		$this->assertSame( 'after', get_option( self::TEST_OPTION ) );
 	}
@@ -510,9 +510,9 @@ final class Recorder_Test extends WP_UnitTestCase {
 		$entries_table = ( new Journal( $wpdb ) )->entries_table();
 		$broken_once   = false;
 		$breaker       = static function ( $query ) use ( $entries_table, &$broken_once ) {
-			if ( ! $broken_once && 0 === strpos( $query, 'UPDATE `' . $entries_table . '`' ) ) {
+			if ( ! $broken_once && 0 === strpos( $query, 'UPDATE ' ) && false !== strpos( $query, '`' . $entries_table . '` SET' ) ) {
 				$broken_once = true;
-				return 'UPDATE no_such_table_for_qa SET x = 1';
+				return 'UPDATE no_such_table_for_tests SET x = 1';
 			}
 			return $query;
 		};
@@ -528,7 +528,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 		$this->assertCount( 1, $warnings );
 		$this->assertStringStartsWith( 'wp undo stopped recording this command: ', $warnings[0] );
 		$this->assertStringEndsWith( '. The entry is marked partial.', $warnings[0] );
-		$this->assertSame( '["unsupported_statement","limit","recording_error"]', $this->entries()[0]['partial_reasons'] );
+		$this->assertSame( '["limit","unsupported_statement","recording_error"]', $this->entries()[0]['partial_reasons'] );
 		$this->assertSame( 'partial', $this->entries()[0]['status'] );
 		$this->assertSame( 'again', get_option( self::TEST_OPTION ) );
 	}
@@ -562,7 +562,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 		remove_filter( 'query', $rewrite, PHP_INT_MAX );
 
 		$this->assertSame( 'before', $this->committed_test_option(), 'Precondition: the rewritten START TRANSACTION ran and the ROLLBACK undid the update.' );
-		$this->assertSame( '["transaction","unsupported_statement"]', $this->committed_entry_reasons(), 'The entry must not be written into the transaction that the ROLLBACK removed.' );
+		$this->assertSame( '["transaction"]', $this->committed_entry_reasons(), 'The entry must not be written into the transaction that the ROLLBACK removed.' );
 	}
 
 	public function test_autocommit_off_before_recording_started_holds_the_journal_writes() {
@@ -574,7 +574,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 		$this->assertNull( $this->committed_entry_reasons(), 'The entry INSERT would have joined the command\'s transaction.' );
 
 		$recorder->close();
-		$this->assertSame( '["unsupported_statement"]', $this->committed_entry_reasons() );
+		$this->assertSame( '["transaction"]', $this->committed_entry_reasons() );
 	}
 
 	public function test_autocommit_off_before_recording_a_write_without_commit_and_a_normal_end_leave_an_entry_without_a_warning() {
@@ -590,7 +590,7 @@ final class Recorder_Test extends WP_UnitTestCase {
 
 		$this->assertSame( 'before', $this->committed_test_option() );
 		$this->assertSame( array(), $this->output_of_kind( 'warning' ) );
-		$this->assertSame( '["unsupported_statement"]', $this->committed_entry_reasons() );
+		$this->assertSame( '["transaction"]', $this->committed_entry_reasons() );
 		$this->assertSame( 'partial', $this->committed_value( 'SELECT status FROM ' . Statement::quote_identifier( ( new Journal( $wpdb ) )->entries_table() ) ) );
 		$this->assertSame( '1', $this->committed_value( 'SELECT COUNT(*) FROM ' . Statement::quote_identifier( ( new Journal( $wpdb ) )->entries_table() ) ) );
 	}

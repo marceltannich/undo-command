@@ -42,7 +42,7 @@ final class Transaction_State {
 	private $autocommit_off = false;
 
 	/**
-	 * A statement ran whose effect on transactions is unknown. Stays for the rest of the command.
+	 * A statement ran whose effect on transactions is unknown. Stays until the package's own ROLLBACK at close.
 	 *
 	 * @var bool
 	 */
@@ -158,7 +158,7 @@ final class Transaction_State {
 	}
 
 	/**
-	 * Marks the state as unknown for the rest of the command.
+	 * Marks the state as unknown until the closer's own ROLLBACK.
 	 *
 	 * @since 1.0.0
 	 */
@@ -175,6 +175,20 @@ final class Transaction_State {
 	public function note_rollback() {
 		$this->explicitly_open = false;
 		$this->unknown         = false;
+	}
+
+	/**
+	 * Whether a statement whose effect on transactions is unknown ran.
+	 *
+	 * It stays for the rest of the command; only the closer's own ROLLBACK
+	 * clears it (note_rollback()), because no transaction is open after it.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return bool
+	 */
+	public function is_unknown(): bool {
+		return $this->unknown;
 	}
 
 	/**

@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_status = 'draft' WHERE ID IN (SELECT ID FROM wp_postmeta WHERE meta_id = LAST_INSERT_ID())

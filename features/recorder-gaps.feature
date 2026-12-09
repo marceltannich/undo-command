@@ -1,5 +1,7 @@
 Feature: Recorder gaps found by adversarial testing
 
+  # WordPress 7.2 and newer leave NO_BACKSLASH_ESCAPES out of wpdb::set_sql_mode().
+  @less-than-wp-7.2
   Scenario: A session switched to NO_BACKSLASH_ESCAPES through wpdb after the first write still makes the entry partial
     Given a WP install
     And a disguised-write.php file:
@@ -7,11 +9,39 @@ Feature: Recorder gaps found by adversarial testing
       <?php
       global $wpdb;
       // The first write is excluded and runs the session check in the default mode.
-      set_transient( 'undo_qa_first', 'x' );
+      set_transient( 'undo_test_first', 'x' );
       // A public wpdb method that sends SET SESSION sql_mode past the query filter.
       $wpdb->set_sql_mode( array( 'NO_BACKSLASH_ESCAPES' ) );
       // Under NO_BACKSLASH_ESCAPES this updates blogname; read with backslash escapes it is a transient write.
-      $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'Changed\\' WHERE option_name = \"blogname\" -- ' WHERE option_name = '_transient_undo_qa_first'" );
+      $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'Changed\\' WHERE option_name = \"blogname\" -- ' WHERE option_name = '_transient_undo_test_first'" );
+      """
+
+    When I try `wp undo enable`
+    And I run `wp eval-file disguised-write.php`
+    And I run `wp option get blogname`
+    Then STDOUT should contain:
+      """
+      Changed
+      """
+
+    When I run `wp db query "SELECT status, partial_reasons FROM wp_undo_entries" --skip-column-names`
+    Then STDOUT should contain:
+      """
+      sql_mode
+      """
+
+  # A raw SET switches the mode on every WordPress version.
+  Scenario: A session switched to NO_BACKSLASH_ESCAPES with a SET after the first write makes the entry partial
+    Given a WP install
+    And a disguised-write.php file:
+      """
+      <?php
+      global $wpdb;
+      // The first write is excluded and runs the session check in the default mode.
+      set_transient( 'undo_example_first', 'x' );
+      $wpdb->query( "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')" );
+      // Under NO_BACKSLASH_ESCAPES this updates blogname; read with backslash escapes it is a transient write.
+      $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'Changed\\' WHERE option_name = \"blogname\" -- ' WHERE option_name = '_transient_undo_example_first'" );
       """
 
     When I try `wp undo enable`

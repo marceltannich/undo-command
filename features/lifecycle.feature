@@ -36,7 +36,7 @@ Feature: Every recorded command gets one entry that is closed however the comman
     When I run `wp db query "SELECT command, status, partial_reasons, finished_at IS NOT NULL, finished_at >= started_at FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      eval-file ending.php	partial	["unsupported_statement"]	1	1
+      eval-file ending.php	ready	NULL	1	1
       """
 
     Examples:
@@ -83,7 +83,7 @@ Feature: Every recorded command gets one entry that is closed however the comman
     When I run `wp db query "SELECT command, status, partial_reasons FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      option get siteurl	partial	["unsupported_statement"]
+      option get siteurl	ready	NULL
       """
 
   Scenario: A PHP fatal error inside an open transaction leaves a closed entry and the rolled back write
@@ -116,7 +116,7 @@ Feature: Every recorded command gets one entry that is closed however the comman
     When I run `wp db query "SELECT status, partial_reasons, finished_at IS NOT NULL FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      partial	["transaction","unsupported_statement"]	1
+      partial	["transaction"]	1
       """
 
   Scenario: SET autocommit = 0 without a COMMIT leaves a closed entry and the rolled back write
@@ -140,7 +140,7 @@ Feature: Every recorded command gets one entry that is closed however the comman
     When I run `wp db query "SELECT status, partial_reasons, finished_at IS NOT NULL FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      partial	["transaction","unsupported_statement"]	1
+      partial	["transaction"]	1
       """
 
   Scenario: A nested runcommand without a new process stays in the entry of the outer command
@@ -163,7 +163,7 @@ Feature: Every recorded command gets one entry that is closed however the comman
     When I run `wp db query "SELECT command, status FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      eval-file nested.php	partial
+      eval-file nested.php	ready
       """
 
   Scenario: wp db query on its own loads no WordPress and creates no entry
@@ -203,7 +203,7 @@ Feature: Every recorded command gets one entry that is closed however the comman
     When I run `wp db query "SELECT status, partial_reasons, finished_at IS NULL FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      recording	["unsupported_statement"]	1
+      recording	NULL	1
       """
 
   # The other shutdown order: a shutdown function registered while the

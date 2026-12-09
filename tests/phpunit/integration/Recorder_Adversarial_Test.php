@@ -20,7 +20,7 @@ use WP_UnitTestCase;
  */
 final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 
-	const TEST_OPTION = 'undo_recorder_qa_value';
+	const TEST_OPTION = 'undo_recorder_test_value';
 
 	private $output = array();
 
@@ -62,7 +62,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$wpdb->query( 'SET autocommit = 1' );
 		$wpdb->query( $wpdb->prepare( 'SET SESSION sql_mode = %s', $this->session_before['sql_mode'] ) );
 		$wpdb->set_charset( $wpdb->dbh );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN (%s, %s, %s)", self::TEST_OPTION, Command::ENABLED_OPTION, '_transient_undo_recorder_qa' ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN (%s, %s, %s)", self::TEST_OPTION, Command::ENABLED_OPTION, '_transient_undo_recorder_test' ) );
 		wp_cache_delete( Command::ENABLED_OPTION, 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
 		wp_cache_delete( 'alloptions', 'options' );
@@ -181,7 +181,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$this->assertCount( 1, $entries );
 		$this->assertSame( Journal::STATUS_PARTIAL, $entries[0]['status'], 'The closing write must be committed, not left in an implicit transaction.' );
 		$this->assertNotNull( $entries[0]['finished_at'] );
-		$this->assertSame( '["transaction","unsupported_statement","limit"]', $entries[0]['partial_reasons'] );
+		$this->assertSame( '["transaction","limit"]', $entries[0]['partial_reasons'] );
 	}
 
 	/**
@@ -201,7 +201,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$entries = $this->committed_entries();
 		$this->assertCount( 1, $entries );
 		$this->assertSame( Journal::STATUS_PARTIAL, $entries[0]['status'] );
-		$this->assertSame( '["transaction","unsupported_statement"]', $entries[0]['partial_reasons'] );
+		$this->assertSame( '["transaction"]', $entries[0]['partial_reasons'] );
 	}
 
 	/**
@@ -234,12 +234,12 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		global $wpdb;
 		$recorder = $this->started_recorder();
 
-		$wpdb->query( "PREPARE undo_qa_statement FROM 'SET autocommit = 0'" );
-		$wpdb->query( 'EXECUTE undo_qa_statement' );
+		$wpdb->query( "PREPARE undo_test_statement FROM 'SET autocommit = 0'" );
+		$wpdb->query( 'EXECUTE undo_test_statement' );
 		$this->assertSame( '0', $wpdb->get_var( 'SELECT @@SESSION.autocommit' ), 'Precondition: autocommit is off.' );
 		$this->update_test_option( 'inside' );
 		$recorder->close();
-		$wpdb->query( 'DEALLOCATE PREPARE undo_qa_statement' );
+		$wpdb->query( 'DEALLOCATE PREPARE undo_test_statement' );
 
 		$entries = $this->committed_entries();
 		$this->assertCount( 1, $entries );
@@ -260,7 +260,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$recorder = $this->started_recorder();
 
 		// An excluded write: no entry yet, and LAST_INSERT_ID() is this row's id.
-		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", '_transient_undo_recorder_qa', 'x' ) );
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", '_transient_undo_recorder_test', 'x' ) );
 		$transient_id = (int) $wpdb->insert_id;
 		$this->assertGreaterThan( 0, $transient_id );
 
@@ -317,14 +317,14 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 
 	public function test_a_command_line_longer_than_the_text_column_still_gives_an_entry_without_the_masked_secret() {
 		$long_value = str_repeat( 'a', 70000 );
-		$recorder   = $this->started_recorder( Command_Line::mask( array( 'option', 'update', self::TEST_OPTION, $long_value ), array( 'api_key' => 'qa-secret-value' ) ) );
+		$recorder   = $this->started_recorder( Command_Line::mask( array( 'option', 'update', self::TEST_OPTION, $long_value ), array( 'api_key' => 'test-secret-value' ) ) );
 
 		$this->update_test_option( 'long' );
 		$recorder->close();
 
 		$entries = $this->committed_entries();
 		$this->assertCount( 1, $entries );
-		$this->assertStringNotContainsString( 'qa-secret-value', $entries[0]['command'] );
+		$this->assertStringNotContainsString( 'test-secret-value', $entries[0]['command'] );
 	}
 
 	public function test_a_multibyte_command_line_is_stored_as_typed() {
@@ -333,7 +333,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$this->update_test_option( 'x' );
 		$recorder->close();
 
-		$this->assertSame( "option update undo_recorder_qa_value 'Zürich 😀'", $this->committed_entries()[0]['command'] );
+		$this->assertSame( "option update undo_recorder_test_value 'Zürich 😀'", $this->committed_entries()[0]['command'] );
 	}
 
 	// Transactions the recorder does follow.
@@ -352,7 +352,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$this->assertSame( 'one', $this->committed_test_option() );
 		$entries = $this->committed_entries();
 		$this->assertSame( Journal::STATUS_PARTIAL, $entries[0]['status'] );
-		$this->assertSame( '["transaction","unsupported_statement"]', $entries[0]['partial_reasons'] );
+		$this->assertSame( '["transaction"]', $entries[0]['partial_reasons'] );
 	}
 
 	public function test_rollback_to_savepoint_keeps_journal_writes_waiting() {
@@ -360,9 +360,9 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$recorder = $this->started_recorder();
 
 		$wpdb->query( 'START TRANSACTION' );
-		$wpdb->query( 'SAVEPOINT undo_qa' );
+		$wpdb->query( 'SAVEPOINT undo_test' );
 		$this->update_test_option( 'inside' );
-		$wpdb->query( 'ROLLBACK TO SAVEPOINT undo_qa' );
+		$wpdb->query( 'ROLLBACK TO SAVEPOINT undo_test' );
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s LIMIT 1", 'again', self::TEST_OPTION ) );
 		$wpdb->query( 'ROLLBACK' );
 		$recorder->close();
@@ -370,7 +370,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$this->assertSame( 'before', $this->committed_test_option() );
 		$entries = $this->committed_entries();
 		$this->assertSame( Journal::STATUS_PARTIAL, $entries[0]['status'] );
-		$this->assertSame( '["transaction","unsupported_statement","limit"]', $entries[0]['partial_reasons'] );
+		$this->assertSame( '["transaction","limit"]', $entries[0]['partial_reasons'] );
 	}
 
 
@@ -413,7 +413,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		global $wpdb;
 		$recorder = $this->started_recorder();
 
-		$wpdb->query( 'SET @undo_qa = 1' );
+		$wpdb->query( 'SET @undo_test = 1' );
 		$this->update_test_option( 'committed' );
 		$wpdb->get_var( 'SELECT 1' );
 
@@ -429,7 +429,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 	 */
 	public function test_a_filter_that_appends_a_comment_to_every_query_does_not_change_the_entry() {
 		$tagger = static function ( $query ) {
-			return $query . ' /* qa-trace */';
+			return $query . ' /* test-trace */';
 		};
 		add_filter( 'query', $tagger, 10 );
 		$recorder = $this->started_recorder();
@@ -442,8 +442,8 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->output_of_kind( 'warning' ) );
 		$entries = $this->committed_entries();
 		$this->assertCount( 1, $entries );
-		$this->assertSame( Journal::STATUS_PARTIAL, $entries[0]['status'] );
-		$this->assertSame( '["unsupported_statement"]', $entries[0]['partial_reasons'] );
+		$this->assertSame( Journal::STATUS_READY, $entries[0]['status'] );
+		$this->assertNull( $entries[0]['partial_reasons'] );
 	}
 
 
@@ -459,16 +459,16 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$recorder = $this->started_recorder();
 
 		$rename                = static function ( $query ) {
-			return str_replace( "'_transient_undo_recorder_qa'", "'undo_recorder_qa_renamed'", $query );
+			return str_replace( "'_transient_undo_recorder_test'", "'undo_recorder_test_renamed'", $query );
 		};
 		$this->added_filters[] = $rename;
 		add_filter( 'query', $rename, PHP_INT_MAX );
 
-		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", '_transient_undo_recorder_qa', 'x' ) );
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", '_transient_undo_recorder_test', 'x' ) );
 		$wpdb->get_var( 'SELECT 1' );
 		$recorder->close();
-		$renamed = $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name = 'undo_recorder_qa_renamed'" );
-		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name = 'undo_recorder_qa_renamed'" );
+		$renamed = $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name = 'undo_recorder_test_renamed'" );
+		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name = 'undo_recorder_test_renamed'" );
 
 		$this->assertSame( '1', $renamed, 'Precondition: the ordinary option was written.' );
 		$this->assertCount( 1, $this->committed_entries(), 'A write to an option that is not excluded left no entry.' );

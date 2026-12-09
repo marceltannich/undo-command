@@ -92,6 +92,18 @@ final class Excluded_Writes {
 	}
 
 	/**
+	 * Whether an options row with this name is left out of the entry, after the before-image read.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $option_name The option name as the server returned it.
+	 * @return bool
+	 */
+	public static function is_excluded_option_name( string $option_name ): bool {
+		return '' !== self::excluded_option( $option_name );
+	}
+
+	/**
 	 * The excluded name an option name is, or ''.
 	 *
 	 * Compared byte for byte, as wpdb writes the names; any other spelling

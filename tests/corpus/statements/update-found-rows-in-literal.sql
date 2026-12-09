@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_content = 'SELECT FOUND_ROWS()' WHERE ID = 1

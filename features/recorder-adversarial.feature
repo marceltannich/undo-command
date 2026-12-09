@@ -27,7 +27,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
     When I run `wp db query "SELECT status, partial_reasons, finished_at IS NOT NULL FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      partial	["transaction","unsupported_statement"]	1
+      partial	["transaction"]	1
       """
 
   Scenario: SET autocommit = 0, a COMMIT, more writes and a ROLLBACK keep the entry of the committed write
@@ -54,7 +54,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
     When I run `wp db query "SELECT status, partial_reasons, finished_at IS NOT NULL FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      partial	["transaction","unsupported_statement","limit"]	1
+      partial	["transaction","limit"]	1
       """
 
   # An argument that is not valid UTF-8 (a Latin-1 terminal, binary data)
@@ -86,7 +86,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       636166e9
       """
 
-    When I run `wp db query "SELECT COUNT(*) FROM wp_undo_entries WHERE status = 'partial'" --skip-column-names`
+    When I run `wp db query "SELECT COUNT(*) FROM wp_undo_entries WHERE status = 'ready'" --skip-column-names`
     Then STDOUT should be:
       """
       1
@@ -96,11 +96,11 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
     Given a WP install
 
     When I try `wp undo enable`
-    And I run `wp option update undo_qa_mirror 'mysql://wp:p@ssw0rd-QA@db.example.com/wp'`
+    And I run `wp option update undo_test_mirror 'mysql://wp:p@ssw0rd-QA@db.example.com/wp'`
     And I run `wp db query "SELECT command FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should contain:
       """
-      option update undo_qa_mirror
+      option update undo_test_mirror
       """
     And STDOUT should not contain:
       """
@@ -130,13 +130,13 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       """
       <?php
       global $wpdb;
-      set_transient( 'undo_qa', 'transient-secret-4242' );
+      set_transient( 'undo_test', 'transient-secret-4242' );
       $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'limit-secret-4242' WHERE option_name = 'blogdescription' LIMIT 1" );
       $wpdb->query( 'START TRANSACTION' );
       $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'transaction-secret-4242' WHERE option_name = 'blogname'" );
       $wpdb->query( 'COMMIT' );
-      $wpdb->query( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('undo_qa_insert', 'insert-secret-4242', 'off')" );
-      $wpdb->query( "SET @undo_qa = 'session-secret-4242'" );
+      $wpdb->query( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('undo_test_insert', 'insert-secret-4242', 'off')" );
+      $wpdb->query( "SET @undo_test = 'session-secret-4242'" );
       $wpdb->query( "SET SESSION sql_mode = 'ANSI_QUOTES'" );
       $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'mode-secret-4242' WHERE option_name = 'blogname'" );
       $wpdb->query( "SELECT 'read-secret-4242'" );
@@ -159,7 +159,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       """
     And STDERR should not contain:
       """
-      undo_qa
+      undo_test
       """
 
   Scenario: A read-only command prints and exits exactly as with WP_CLI_UNDO=0

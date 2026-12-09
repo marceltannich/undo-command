@@ -56,7 +56,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		$wpdb->query( 'SET autocommit = 1' );
 		$wpdb->query( $wpdb->prepare( 'SET SESSION sql_mode = %s', $this->session_before['sql_mode'] ) );
 		$wpdb->set_charset( $wpdb->dbh );
-		$wpdb->query( 'DROP PROCEDURE IF EXISTS undo_qa_open_transaction' );
+		$wpdb->query( 'DROP PROCEDURE IF EXISTS undo_test_open_transaction' );
 		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN (%s, %s, %s, %s)", self::TEST_OPTION, self::RENAMED_OPTION, Command::ENABLED_OPTION, self::TRANSIENT ) );
 		wp_cache_flush();
 
@@ -137,7 +137,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Under NO_BACKSLASH_ESCAPES the server ends the first literal at `qa\'`,
+	 * Under NO_BACKSLASH_ESCAPES the server ends the first literal at `test\'`,
 	 * updates the test option and ignores the rest as a comment. The
 	 * classifier, which assumes backslash escapes, sees one long literal and a
 	 * WHERE on a transient, so it would exclude the statement.
@@ -146,7 +146,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The statement is the attack; it has no values from outside.
-		return $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'qa\\' WHERE option_name = \"" . self::TEST_OPTION . "\" -- ' WHERE option_name = '" . self::TRANSIENT . "'" );
+		return $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'test\\' WHERE option_name = \"" . self::TEST_OPTION . "\" -- ' WHERE option_name = '" . self::TRANSIENT . "'" );
 	}
 
 	// Session changes that do not pass the query filter or are not of class `other`.
@@ -162,7 +162,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		$this->update_test_option_disguised_as_a_transient_write();
 		$recorder->close();
 
-		$this->assertSame( 'qa\\', $this->test_option_value(), 'The server ran the statement under NO_BACKSLASH_ESCAPES and changed a non-excluded option.' );
+		$this->assertSame( 'test\\', $this->test_option_value(), 'The server ran the statement under NO_BACKSLASH_ESCAPES and changed a non-excluded option.' );
 		$this->assertContains( Recorder::REASON_SQL_MODE, $recorder->reasons(), 'A write under NO_BACKSLASH_ESCAPES must make the entry partial with sql_mode.' );
 		$this->assertCount( 1, $this->entries(), 'The command changed an option that is not excluded, so it must have an entry.' );
 	}
@@ -190,7 +190,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		$this->update_test_option_disguised_as_a_transient_write();
 		$recorder->close();
 
-		$this->assertSame( 'qa\\', $this->test_option_value() );
+		$this->assertSame( 'test\\', $this->test_option_value() );
 		$this->assertContains( Recorder::REASON_SQL_MODE, $recorder->reasons() );
 		$this->assertSame( 0, $recorder->excluded_count(), 'Nothing may be excluded by statement text under NO_BACKSLASH_ESCAPES.' );
 	}
@@ -266,11 +266,11 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 
 	public function test_a_stored_procedure_that_opens_a_transaction_does_not_leave_the_entry_uncommitted() {
 		global $wpdb;
-		$wpdb->query( 'DROP PROCEDURE IF EXISTS undo_qa_open_transaction' );
-		$this->assertNotFalse( $wpdb->query( 'CREATE PROCEDURE undo_qa_open_transaction() BEGIN START TRANSACTION; END' ), $wpdb->last_error );
+		$wpdb->query( 'DROP PROCEDURE IF EXISTS undo_test_open_transaction' );
+		$this->assertNotFalse( $wpdb->query( 'CREATE PROCEDURE undo_test_open_transaction() BEGIN START TRANSACTION; END' ), $wpdb->last_error );
 
 		$recorder = $this->started_recorder();
-		$wpdb->query( 'CALL undo_qa_open_transaction()' );
+		$wpdb->query( 'CALL undo_test_open_transaction()' );
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s LIMIT 1", 'inside', self::TEST_OPTION ) );
 		// The command ends with its transaction open; the connection would roll it back.
 		$recorder->close();
@@ -283,11 +283,11 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		global $wpdb;
 		$recorder = $this->started_recorder();
 
-		$wpdb->query( "PREPARE undo_qa_statement FROM 'SET autocommit = 0'" );
-		$wpdb->query( 'EXECUTE undo_qa_statement' );
+		$wpdb->query( "PREPARE undo_test_statement FROM 'SET autocommit = 0'" );
+		$wpdb->query( 'EXECUTE undo_test_statement' );
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s LIMIT 1", 'inside', self::TEST_OPTION ) );
 		$recorder->close();
-		$wpdb->query( 'DEALLOCATE PREPARE undo_qa_statement' );
+		$wpdb->query( 'DEALLOCATE PREPARE undo_test_statement' );
 
 		$this->assertSame( 'partial', $this->committed_entry_column( 'status' ), 'EXECUTE turned autocommit off without the recorder noticing; the closing write is never committed.' );
 	}
@@ -318,7 +318,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		$recorder->close();
 
 		$this->assertSame( 'partial', $this->committed_entry_column( 'status' ), 'The closing write is not committed and is rolled back when the connection closes.' );
-		$this->assertSame( '["transaction","unsupported_statement","limit"]', $this->committed_entry_column( 'partial_reasons' ) );
+		$this->assertSame( '["transaction","limit"]', $this->committed_entry_column( 'partial_reasons' ) );
 	}
 
 	public function test_lock_tables_left_held_at_the_end_does_not_lose_the_entry_silently() {
@@ -355,7 +355,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 
 		$this->assertSame( array(), $this->warnings() );
 		$this->assertCount( 1, $this->entries() );
-		$this->assertSame( 'partial', $this->entries()[0]['status'] );
+		$this->assertSame( 'ready', $this->entries()[0]['status'] );
 	}
 
 	// session results the package's own queries replace.
@@ -411,12 +411,12 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		if ( false === stripos( (string) $wpdb->db_server_info(), 'MariaDB' ) ) {
 			$this->markTestSkipped( 'SET STATEMENT ... FOR exists on MariaDB only.' );
 		}
-		$wpdb->query( 'DROP PROCEDURE IF EXISTS undo_qa_open_transaction' );
-		$this->assertNotFalse( $wpdb->query( 'CREATE PROCEDURE undo_qa_open_transaction() BEGIN START TRANSACTION; END' ), $wpdb->last_error );
+		$wpdb->query( 'DROP PROCEDURE IF EXISTS undo_test_open_transaction' );
+		$this->assertNotFalse( $wpdb->query( 'CREATE PROCEDURE undo_test_open_transaction() BEGIN START TRANSACTION; END' ), $wpdb->last_error );
 
 		$recorder = $this->started_recorder();
 		// Starts with SET, so it no longer counts as opening a transaction; the CALL inside opens one.
-		$wpdb->query( "SET STATEMENT sql_mode = '' FOR CALL undo_qa_open_transaction()" );
+		$wpdb->query( "SET STATEMENT sql_mode = '' FOR CALL undo_test_open_transaction()" );
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s LIMIT 1", 'inside', self::TEST_OPTION ) );
 		$recorder->close();
 

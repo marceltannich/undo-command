@@ -4,8 +4,11 @@ namespace Tannich\Undo_Command\Tests\Unit;
 
 use InvalidArgumentException;
 use RuntimeException;
+use Tannich\Undo_Command\Excluded_Writes;
 use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Recorder;
+use Tannich\Undo_Command\Run_Checks;
+use Tannich\Undo_Command\Session;
 use Tannich\Undo_Command\Statement;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
@@ -19,7 +22,9 @@ require_once __DIR__ . '/stubs/fake-database.php';
  */
 final class Recorder_Test extends TestCase {
 
-	const UPDATE_BLOGNAME   = "UPDATE `wp_options` SET `option_value` = 'Example' WHERE `option_name` = 'blogname'";
+	const UPDATE_BLOGNAME = "UPDATE `wp_options` SET `option_value` = 'Example' WHERE `option_name` = 'blogname'";
+	// A write this version never records row by row, so it always gives unsupported_statement.
+	const WRITE_WITH_REASON = "REPLACE INTO `wp_options` (`option_name`, `option_value`) VALUES ('blogname', 'Example')";
 	const UPDATE_TRANSIENT  = "UPDATE `wp_options` SET `option_value` = '1', `autoload` = 'off' WHERE `option_name` = '_transient_doing_cron'";
 	const SELECT_OPTION     = "SELECT option_value FROM wp_options WHERE option_name = 'siteurl' LIMIT 1";
 	const DEFAULT_SQL_MODE  = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
@@ -113,21 +118,21 @@ final class Recorder_Test extends TestCase {
 	 * @dataProvider data_option_values_that_are_not_exactly_one
 	 */
 	public function test_recording_starts_only_when_the_option_holds_exactly_one( $option_value ) {
-		$decision = Recorder::check_start( $option_value, false, null, array( 'option', 'update', 'blogname', 'x' ), self::refusal_never_asked() );
+		$decision = Run_Checks::decide( $option_value, false, null, array( 'option', 'update', 'blogname', 'x' ), self::refusal_never_asked() );
 
 		$this->assertFalse( $decision['record'] );
 		$this->assertSame( '', $decision['warning'] );
 	}
 
 	public function test_recording_starts_when_every_check_passes() {
-		$decision = Recorder::check_start( '1', false, null, array( 'option', 'update', 'blogname', 'x' ), self::no_refusal() );
+		$decision = Run_Checks::decide( '1', false, null, array( 'option', 'update', 'blogname', 'x' ), self::no_refusal() );
 
 		$this->assertTrue( $decision['record'] );
 		$this->assertSame( '', $decision['warning'] );
 	}
 
 	public function test_wp_cli_undo_zero_in_the_environment_skips_recording() {
-		$decision = Recorder::check_start( '1', '0', null, array( 'post', 'delete', '1' ), self::refusal_never_asked() );
+		$decision = Run_Checks::decide( '1', '0', null, array( 'post', 'delete', '1' ), self::refusal_never_asked() );
 
 		$this->assertFalse( $decision['record'] );
 		$this->assertSame( '', $decision['warning'] );
@@ -144,21 +149,21 @@ final class Recorder_Test extends TestCase {
 	 * @dataProvider data_config_values_that_skip_recording
 	 */
 	public function test_wp_cli_undo_zero_in_the_wp_cli_yml_env_section_skips_recording( $config_value ) {
-		$decision = Recorder::check_start( '1', false, $config_value, array( 'post', 'delete', '1' ), self::refusal_never_asked() );
+		$decision = Run_Checks::decide( '1', false, $config_value, array( 'post', 'delete', '1' ), self::refusal_never_asked() );
 
 		$this->assertFalse( $decision['record'] );
 	}
 
 	public function test_the_environment_wins_over_the_config_file_as_for_wp_cli_autocorrect() {
-		$decision = Recorder::check_start( '1', '1', 0, array( 'post', 'delete', '1' ), self::no_refusal() );
+		$decision = Run_Checks::decide( '1', '1', 0, array( 'post', 'delete', '1' ), self::no_refusal() );
 
 		$this->assertTrue( $decision['record'] );
 	}
 
 	public function test_other_values_of_wp_cli_undo_do_not_skip_recording() {
-		$this->assertTrue( Recorder::check_start( '1', '1', null, array( 'post', 'delete', '1' ), self::no_refusal() )['record'] );
-		$this->assertTrue( Recorder::check_start( '1', '', null, array( 'post', 'delete', '1' ), self::no_refusal() )['record'] );
-		$this->assertTrue( Recorder::check_start( '1', false, 'yes', array( 'post', 'delete', '1' ), self::no_refusal() )['record'] );
+		$this->assertTrue( Run_Checks::decide( '1', '1', null, array( 'post', 'delete', '1' ), self::no_refusal() )['record'] );
+		$this->assertTrue( Run_Checks::decide( '1', '', null, array( 'post', 'delete', '1' ), self::no_refusal() )['record'] );
+		$this->assertTrue( Run_Checks::decide( '1', false, 'yes', array( 'post', 'delete', '1' ), self::no_refusal() )['record'] );
 	}
 
 	public function data_commands_that_are_not_recorded() {
@@ -172,19 +177,19 @@ final class Recorder_Test extends TestCase {
 	 * @dataProvider data_commands_that_are_not_recorded
 	 */
 	public function test_wp_undo_enable_and_disable_are_not_recorded( $arguments ) {
-		$decision = Recorder::check_start( '1', false, null, $arguments, self::refusal_never_asked() );
+		$decision = Run_Checks::decide( '1', false, null, $arguments, self::refusal_never_asked() );
 
 		$this->assertFalse( $decision['record'] );
 		$this->assertSame( '', $decision['warning'] );
 	}
 
 	public function test_other_undo_subcommands_are_recorded() {
-		$this->assertTrue( Recorder::check_start( '1', false, null, array( 'undo' ), self::no_refusal() )['record'] );
-		$this->assertTrue( Recorder::check_start( '1', false, null, array( 'option', 'update', 'undo', 'enable' ), self::no_refusal() )['record'] );
+		$this->assertTrue( Run_Checks::decide( '1', false, null, array( 'undo' ), self::no_refusal() )['record'] );
+		$this->assertTrue( Run_Checks::decide( '1', false, null, array( 'option', 'update', 'undo', 'enable' ), self::no_refusal() )['record'] );
 	}
 
 	public function test_a_refusal_prints_the_enable_refusal_text_and_records_nothing() {
-		$decision = Recorder::check_start(
+		$decision = Run_Checks::decide(
 			'1',
 			false,
 			null,
@@ -199,7 +204,7 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_the_refusal_check_runs_after_wp_cli_undo_so_a_skipped_command_prints_nothing() {
-		$decision = Recorder::check_start( '1', '0', null, array( 'post', 'list' ), self::refusal_never_asked() );
+		$decision = Run_Checks::decide( '1', '0', null, array( 'post', 'list' ), self::refusal_never_asked() );
 
 		$this->assertSame( '', $decision['warning'] );
 	}
@@ -224,7 +229,7 @@ final class Recorder_Test extends TestCase {
 	 * @dataProvider data_refused_sessions
 	 */
 	public function test_refused_sql_modes_and_character_sets_give_their_reason( $sql_mode, $client_charset, $connection_charset, $expected_reasons ) {
-		$this->assertSame( $expected_reasons, Recorder::session_reasons( $sql_mode, $client_charset, $connection_charset ) );
+		$this->assertSame( $expected_reasons, Session::reasons_of( $sql_mode, $client_charset, $connection_charset ) );
 	}
 
 	public function data_accepted_sessions() {
@@ -244,13 +249,13 @@ final class Recorder_Test extends TestCase {
 	 * @dataProvider data_accepted_sessions
 	 */
 	public function test_accepted_sessions_give_no_reason( $sql_mode, $client_charset, $connection_charset ) {
-		$this->assertSame( array(), Recorder::session_reasons( $sql_mode, $client_charset, $connection_charset ) );
+		$this->assertSame( array(), Session::reasons_of( $sql_mode, $client_charset, $connection_charset ) );
 	}
 
 	// Exclusions by statement.
 
 	private static function exclusion_of( $sql, $lower_case_table_names = 0, $options_table = 'wp_options' ) {
-		return Recorder::statement_exclusion( Statement::parse( $sql ), $options_table, array( 'wp_undo_entries', 'wp_undo_rows' ), $lower_case_table_names );
+		return Excluded_Writes::of_statement( Statement::parse( $sql ), $options_table, array( 'wp_undo_entries', 'wp_undo_rows' ), $lower_case_table_names );
 	}
 
 	public function data_excluded_statements() {
@@ -333,8 +338,6 @@ final class Recorder_Test extends TestCase {
 
 	public function data_statements_and_their_reasons() {
 		return array(
-			'update without reasons is not recorded by this version' => array( self::UPDATE_BLOGNAME, array( Statement::REASON_UNSUPPORTED_STATEMENT ) ),
-			'delete'                                 => array( 'DELETE FROM wp_posts WHERE ID = 1', array( Statement::REASON_UNSUPPORTED_STATEMENT ) ),
 			'insert'                                 => array( "INSERT INTO wp_posts (post_title) VALUES ('x')", array( Statement::REASON_UNSUPPORTED_STATEMENT ) ),
 			'upsert'                                 => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", array( Statement::REASON_UNSUPPORTED_STATEMENT ) ),
 			'update with LIMIT keeps its own reason' => array( "UPDATE wp_posts SET post_status = 'draft' WHERE post_type = 'post' LIMIT 10", array( Statement::REASON_LIMIT ) ),
@@ -378,11 +381,11 @@ final class Recorder_Test extends TestCase {
 		$this->assertSame( array(), $this->output_of_kind( 'warning' ) );
 	}
 
-	public function test_the_entry_is_created_at_the_first_reason_and_closed_partial_never_ready() {
+	public function test_the_entry_is_created_at_the_first_reason_and_closes_partial_when_a_write_gives_a_reason() {
 		$this->run_statements( array( self::UPDATE_TRANSIENT, self::SELECT_OPTION ) );
 		$this->assertSame( array(), $this->journal_writes() );
 
-		$this->run_statements( array( self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON ) );
 		$writes = $this->journal_writes();
 		$this->assertCount( 1, $writes );
 		$this->assertStringStartsWith( 'INSERT INTO `wp_undo_entries`', $writes[0] );
@@ -404,10 +407,10 @@ final class Recorder_Test extends TestCase {
 		$this->run_statements(
 			array(
 				'ALTER TABLE wp_posts ADD x int',
-				self::UPDATE_BLOGNAME,
+				self::WRITE_WITH_REASON,
 				'DROP TABLE wp_foo',
 				"UPDATE wp_posts SET post_status = 'draft' WHERE ID = 1 LIMIT 1",
-				self::UPDATE_BLOGNAME,
+				self::WRITE_WITH_REASON,
 			)
 		);
 		$this->recorder->close();
@@ -419,13 +422,13 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_a_reason_already_stored_writes_nothing_more_until_close() {
-		$this->run_statements( array( self::UPDATE_BLOGNAME, self::UPDATE_BLOGNAME, 'DELETE FROM wp_posts WHERE ID = 2' ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON, self::WRITE_WITH_REASON, 'DELETE FROM wp_posts WHERE ID = 2' ) );
 
 		$this->assertCount( 1, $this->journal_writes() );
 	}
 
 	public function test_a_new_reason_is_written_while_the_command_runs() {
-		$this->run_statements( array( self::UPDATE_BLOGNAME, 'ALTER TABLE wp_posts ADD x int' ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON, 'ALTER TABLE wp_posts ADD x int' ) );
 
 		$writes = $this->journal_writes();
 		$this->assertCount( 2, $writes );
@@ -438,7 +441,7 @@ final class Recorder_Test extends TestCase {
 			return false !== strpos( $query, '@@SESSION' ) ? new RuntimeException( 'Lost connection to server during query' ) : null;
 		};
 
-		$this->assertSame( self::UPDATE_BLOGNAME, $this->recorder->filter_query( self::UPDATE_BLOGNAME ) );
+		$this->assertSame( self::WRITE_WITH_REASON, $this->recorder->filter_query( self::WRITE_WITH_REASON ) );
 		$this->assertSame( 'DELETE FROM wp_posts WHERE ID = 1', $this->recorder->filter_query( 'DELETE FROM wp_posts WHERE ID = 1' ) );
 
 		$this->assertSame( array( Recorder::REASON_RECORDING_ERROR ), $this->recorder->reasons() );
@@ -456,7 +459,7 @@ final class Recorder_Test extends TestCase {
 			return false !== strpos( $query, '@@SESSION' ) ? new \TypeError( 'Something unexpected' ) : null;
 		};
 
-		$this->assertSame( self::UPDATE_BLOGNAME, $this->recorder->filter_query( self::UPDATE_BLOGNAME ) );
+		$this->assertSame( self::WRITE_WITH_REASON, $this->recorder->filter_query( self::WRITE_WITH_REASON ) );
 		$this->assertContains( Recorder::REASON_RECORDING_ERROR, $this->recorder->reasons() );
 	}
 
@@ -477,7 +480,7 @@ final class Recorder_Test extends TestCase {
 			return 0 === strpos( $query, 'INSERT INTO `wp_undo_entries`' ) ? 'Table is full' : null;
 		};
 
-		$this->run_statements( array( self::UPDATE_BLOGNAME, 'ALTER TABLE wp_posts ADD x int' ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON, 'ALTER TABLE wp_posts ADD x int' ) );
 		$this->recorder->close();
 
 		$this->assertSame( array( 'wp undo could not record this command: Table is full.' ), $this->output_of_kind( 'warning' ) );
@@ -495,7 +498,7 @@ final class Recorder_Test extends TestCase {
 			return null;
 		};
 
-		$this->run_statements( array( self::UPDATE_BLOGNAME, 'ALTER TABLE wp_posts ADD x int', 'DROP TABLE wp_foo' ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON, 'ALTER TABLE wp_posts ADD x int', 'DROP TABLE wp_foo' ) );
 		$this->recorder->close();
 
 		$this->assertSame(
@@ -510,7 +513,7 @@ final class Recorder_Test extends TestCase {
 	public function test_a_missing_journal_table_warns_once_records_nothing_and_creates_nothing() {
 		$this->database->existing_tables = array( 'wp_undo_entries' );
 
-		$this->run_statements( array( self::UPDATE_BLOGNAME, 'ALTER TABLE wp_posts ADD x int', self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON, 'ALTER TABLE wp_posts ADD x int', self::WRITE_WITH_REASON ) );
 		$this->recorder->close();
 
 		$this->assertSame(
@@ -574,7 +577,8 @@ final class Recorder_Test extends TestCase {
 
 	public function test_the_session_is_read_again_after_wpdb_set_sql_mode_which_passes_no_query_filter() {
 		$this->run_statements( array( self::UPDATE_TRANSIENT ) );
-		$this->assertSame( array( 'x' ), $this->recorder->mark_session_stale( array( 'x' ) ) );
+		// wpdb::set_sql_mode() applies the filter from inside the connection object.
+		$this->assertSame( array( 'x' ), $this->database->apply_incompatible_sql_modes( array( $this->recorder, 'mark_session_stale' ), array( 'x' ) ) );
 		$this->database->session['sql_mode'] = 'NO_BACKSLASH_ESCAPES';
 		$this->run_statements( array( self::UPDATE_TRANSIENT ) );
 
@@ -596,7 +600,7 @@ final class Recorder_Test extends TestCase {
 		$this->run_statements( array( 'START TRANSACTION' ) );
 		$this->assertCount( 1, $this->journal_writes(), 'The entry is created before START TRANSACTION runs.' );
 
-		$this->run_statements( array( self::UPDATE_BLOGNAME, 'ALTER TABLE wp_posts ADD x int', 'COMMIT' ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON, 'ALTER TABLE wp_posts ADD x int', 'COMMIT' ) );
 		$this->assertCount( 1, $this->journal_writes(), 'Nothing is written while the transaction is open, also not before COMMIT ran.' );
 
 		$this->run_statements( array( self::SELECT_OPTION ) );
@@ -606,13 +610,13 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_set_autocommit_zero_holds_journal_writes_like_start_transaction() {
-		$this->run_statements( array( 'SET autocommit = 0', self::UPDATE_BLOGNAME, self::SELECT_OPTION ) );
+		$this->run_statements( array( 'SET autocommit = 0', self::WRITE_WITH_REASON, self::SELECT_OPTION ) );
 
 		$this->assertCount( 1, $this->journal_writes() );
 	}
 
 	public function test_the_closer_rolls_back_an_open_transaction_then_writes_the_entry_and_commits() {
-		$this->run_statements( array( 'START TRANSACTION', self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( 'START TRANSACTION', self::WRITE_WITH_REASON ) );
 		$queries_before_close = count( $this->database->queries );
 
 		$this->recorder->close();
@@ -626,14 +630,14 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_the_closer_sends_no_rollback_when_the_transaction_was_closed() {
-		$this->run_statements( array( 'START TRANSACTION', self::UPDATE_BLOGNAME, 'COMMIT' ) );
+		$this->run_statements( array( 'START TRANSACTION', self::WRITE_WITH_REASON, 'COMMIT' ) );
 		$this->recorder->close();
 
 		$this->assertSame( array(), $this->database->queries_starting_with( 'ROLLBACK' ) );
 	}
 
 	public function test_a_package_query_that_passes_the_filter_again_is_not_looked_at() {
-		$this->run_statements( array( self::UPDATE_BLOGNAME, 'ALTER TABLE wp_posts ADD x int' ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON, 'ALTER TABLE wp_posts ADD x int' ) );
 		$this->recorder->close();
 
 		$this->assertCount( 2, $this->output_of_kind( 'debug' ) );
@@ -653,7 +657,7 @@ final class Recorder_Test extends TestCase {
 		$debug = $this->output_of_kind( 'debug' );
 		$this->assertSame(
 			array(
-				'update on wp_options: partial (unsupported_statement), not recorded by this version.',
+				'update on wp_options: 1 row read, 1 recorded, 0 excluded, 0 recorded before.',
 				'update on wp_options: excluded (transient).',
 				'delete on wp_postmeta: partial (limit).',
 			),
@@ -707,13 +711,13 @@ final class Recorder_Test extends TestCase {
 	// Transactions the recorder cannot follow by class, and autocommit.
 
 	public function test_commit_does_not_end_the_wait_while_autocommit_is_off() {
-		$this->run_statements( array( 'SET autocommit = 0', self::UPDATE_BLOGNAME, 'COMMIT', 'ALTER TABLE wp_posts ADD x int', self::SELECT_OPTION ) );
+		$this->run_statements( array( 'SET autocommit = 0', self::WRITE_WITH_REASON, 'COMMIT', 'ALTER TABLE wp_posts ADD x int', self::SELECT_OPTION ) );
 
 		$this->assertCount( 1, $this->journal_writes(), 'Autocommit is still off after COMMIT: the next statement starts a new transaction.' );
 	}
 
 	public function test_set_autocommit_one_ends_the_wait() {
-		$this->run_statements( array( 'SET autocommit = 0', self::UPDATE_BLOGNAME, 'SET autocommit = 1', self::SELECT_OPTION ) );
+		$this->run_statements( array( 'SET autocommit = 0', self::WRITE_WITH_REASON, 'SET autocommit = 1', self::SELECT_OPTION ) );
 
 		$this->assertCount( 2, $this->journal_writes() );
 	}
@@ -731,7 +735,7 @@ final class Recorder_Test extends TestCase {
 
 	public function data_set_statements_that_cannot_open_a_transaction() {
 		return array(
-			'user variable' => array( 'SET @undo_qa = 1' ),
+			'user variable' => array( 'SET @undo_test = 1' ),
 			'SET NAMES'     => array( 'SET NAMES utf8mb4' ),
 			'sql_mode'      => array( "SET SESSION sql_mode = 'TRADITIONAL'" ),
 		);
@@ -750,7 +754,7 @@ final class Recorder_Test extends TestCase {
 	 * @dataProvider data_statements_whose_effect_on_transactions_is_unknown
 	 */
 	public function test_a_statement_of_class_other_counts_as_opening_a_transaction_for_the_rest_of_the_command( $sql ) {
-		$this->run_statements( array( $sql, self::UPDATE_BLOGNAME, 'COMMIT', self::SELECT_OPTION ) );
+		$this->run_statements( array( $sql, self::WRITE_WITH_REASON, 'COMMIT', self::SELECT_OPTION ) );
 		$this->assertCount( 1, $this->journal_writes(), 'Only the entry row, written before the statement ran.' );
 
 		$queries_before_close = count( $this->database->queries );
@@ -762,7 +766,7 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_the_closer_asks_the_server_about_autocommit_when_it_saw_no_transaction() {
-		$this->run_statements( array( self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON ) );
 		$this->database->session['autocommit'] = '0';
 		$queries_before_close                  = count( $this->database->queries );
 
@@ -775,7 +779,7 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_a_failed_rollback_leaves_the_entry_recording_and_prints_no_recorded_line() {
-		$this->run_statements( array( 'START TRANSACTION', self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( 'START TRANSACTION', self::WRITE_WITH_REASON ) );
 		$this->database->failure = static function ( $query ) {
 			return 0 === strpos( $query, 'ROLLBACK' ) ? 'Lost connection to MySQL server during query' : null;
 		};
@@ -790,7 +794,7 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_a_failed_commit_after_the_closing_write_prints_no_recorded_line() {
-		$this->run_statements( array( 'START TRANSACTION', self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( 'START TRANSACTION', self::WRITE_WITH_REASON ) );
 		$this->database->failure = static function ( $query ) {
 			return 0 === strpos( $query, 'COMMIT' ) ? 'Deadlock found' : null;
 		};
@@ -836,9 +840,9 @@ final class Recorder_Test extends TestCase {
 
 	public function test_the_entry_insert_puts_back_last_insert_id() {
 		$this->database->last_insert_id = 41;
-		$this->run_statements( array( self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON ) );
 
-		$this->assertCount( 1, $this->database->queries_starting_with( 'SELECT LAST_INSERT_ID(41)' ) );
+		$this->assertCount( 1, $this->database->queries_starting_with( "SELECT LAST_INSERT_ID(CAST('41' AS UNSIGNED))" ) );
 	}
 
 	public function test_no_reasons_are_written_as_sql_null() {
@@ -863,7 +867,7 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_journal_tables_dropped_during_the_command_give_the_missing_table_warning() {
-		$this->run_statements( array( self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON ) );
 		$this->database->existing_tables = array();
 		$this->database->failure         = static function ( $query ) {
 			return false !== strpos( $query, '`wp_undo_entries`' ) ? "Table 'wp.wp_undo_entries' doesn't exist" : null;
@@ -879,7 +883,7 @@ final class Recorder_Test extends TestCase {
 	}
 
 	public function test_close_twice_writes_once() {
-		$this->run_statements( array( self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON ) );
 		$this->recorder->close();
 		$this->recorder->close();
 
@@ -891,7 +895,7 @@ final class Recorder_Test extends TestCase {
 		$this->database->failure = static function ( $query ) {
 			return 0 === strpos( $query, 'INSERT INTO `wp_undo_entries`' ) ? 'Table is full' : null;
 		};
-		$this->run_statements( array( self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON ) );
 
 		$this->assertFalse( $this->database->errors_suppressed );
 	}
@@ -953,7 +957,7 @@ final class Recorder_Test extends TestCase {
 			return $recorder->filter_query( str_replace( ' /* undo-command */', '', $query ) . ' /* trace */' );
 		};
 
-		$this->run_statements( array( self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON ) );
 
 		$this->assertSame( array( Statement::REASON_UNSUPPORTED_STATEMENT ), $this->recorder->reasons() );
 	}
@@ -968,15 +972,15 @@ final class Recorder_Test extends TestCase {
 
 	public function test_a_failed_last_insert_id_restore_keeps_the_entry_and_marks_it_with_recording_error() {
 		$this->database->failure = static function ( $query ) {
-			return 1 === preg_match( '/^SELECT LAST_INSERT_ID\(\d+\)/', $query ) ? 'Lost connection to MySQL server during query' : null;
+			return 0 === strpos( $query, 'SELECT LAST_INSERT_ID(CAST(' ) ? 'Lost connection to MySQL server during query' : null;
 		};
 
-		$this->run_statements( array( self::UPDATE_BLOGNAME ) );
+		$this->run_statements( array( self::WRITE_WITH_REASON ) );
 
 		$this->assertSame( 1, $this->recorder->entry_id() );
 		$this->assertSame( array( Statement::REASON_UNSUPPORTED_STATEMENT, Recorder::REASON_RECORDING_ERROR ), $this->recorder->reasons() );
 		$this->assertSame(
-			array( 'wp undo stopped recording this command: LAST_INSERT_ID() could not be set back: Lost connection to MySQL server during query. The entry is marked partial.' ),
+			array( 'wp undo stopped recording this command: LAST_INSERT_ID() was changed and could not be set back (MySQL error 0). The entry is marked partial.' ),
 			$this->output_of_kind( 'warning' )
 		);
 	}
@@ -988,7 +992,7 @@ final class Recorder_Test extends TestCase {
 		$this->database->query_filter = static function ( $query ) use ( $recorder, $database, &$logging ) {
 			if ( ! $logging && false !== strpos( $query, '/* undo-command */' ) ) {
 				$logging = true;
-				$database->query( "INSERT INTO wp_qa_query_log (query_text) VALUES ('" . addslashes( $query ) . "')" );
+				$database->query( "INSERT INTO wp_undo_test_query_log (query_text) VALUES ('" . addslashes( $query ) . "')" );
 				$logging = false;
 			}
 			return $recorder->filter_query( $query );

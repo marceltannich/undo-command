@@ -578,17 +578,17 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 		global $wpdb;
 
 		$journal                = $this->install_design_tables();
-		$other_table            = $wpdb->base_prefix . 'qa_unrelated';
+		$other_table            = $wpdb->base_prefix . 'undo_test_unrelated';
 		$this->created_tables[] = $other_table;
 		$wpdb->query( 'CREATE TABLE ' . $this->quoted( $other_table ) . ' (id bigint unsigned NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB' );
-		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->rows_table() ) . ' ADD CONSTRAINT qa_unrelated_fk FOREIGN KEY (entry_id) REFERENCES ' . $this->quoted( $other_table ) . ' (id)' );
-		$this->assertSame( 'qa_unrelated_fk', $wpdb->get_var( $wpdb->prepare( 'SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = %s', $journal->rows_table() ) ) );
+		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->rows_table() ) . ' ADD CONSTRAINT undo_test_unrelated_fk FOREIGN KEY (entry_id) REFERENCES ' . $this->quoted( $other_table ) . ' (id)' );
+		$this->assertSame( 'undo_test_unrelated_fk', $wpdb->get_var( $wpdb->prepare( 'SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = %s', $journal->rows_table() ) ) );
 
 		$suppress  = $wpdb->suppress_errors( true );
 		$exit_code = $this->run_enable();
 		$wpdb->suppress_errors( $suppress );
 		// The foreign key must go before tear_down() drops the other table.
-		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->rows_table() ) . ' DROP FOREIGN KEY qa_unrelated_fk' );
+		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->rows_table() ) . ' DROP FOREIGN KEY undo_test_unrelated_fk' );
 
 		$this->assertSame( 1, $exit_code, 'Recording turned on with a foreign key to an unrelated table. stdout: ' . $this->logger->stdout );
 		$this->assertNull( $this->option_row() );
@@ -601,12 +601,12 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 		global $wpdb;
 
 		$journal = $this->install_design_tables();
-		$wpdb->query( 'CREATE TRIGGER qa_rewrite_status BEFORE INSERT ON ' . $this->quoted( $journal->entries_table() ) . " FOR EACH ROW SET NEW.status = 'undone'" );
+		$wpdb->query( 'CREATE TRIGGER undo_test_rewrite_status BEFORE INSERT ON ' . $this->quoted( $journal->entries_table() ) . " FOR EACH ROW SET NEW.status = 'undone'" );
 
 		$suppress  = $wpdb->suppress_errors( true );
 		$exit_code = $this->run_enable();
 		$wpdb->suppress_errors( $suppress );
-		$wpdb->query( 'DROP TRIGGER IF EXISTS qa_rewrite_status' );
+		$wpdb->query( 'DROP TRIGGER IF EXISTS undo_test_rewrite_status' );
 
 		$this->assertSame( 1, $exit_code, 'Recording turned on with a trigger that rewrites every entry. stdout: ' . $this->logger->stdout );
 		$this->assertNull( $this->option_row() );
@@ -673,7 +673,7 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 		$entries = DB_NAME . '.' . $journal->entries_table();
 		$wpdb->query( 'DROP DATABASE IF EXISTS ' . $this->quoted( $scratch ) );
 		$wpdb->query( 'CREATE DATABASE ' . $this->quoted( $scratch ) );
-		$wpdb->query( 'CREATE TABLE ' . $this->quoted( $scratch ) . '.points_at_journal (entry_id bigint unsigned NOT NULL, KEY (entry_id), CONSTRAINT qa_cross_db_fk FOREIGN KEY (entry_id) REFERENCES ' . $this->quoted( DB_NAME ) . '.' . $this->quoted( $journal->entries_table() ) . ' (id)) ENGINE=InnoDB' );
+		$wpdb->query( 'CREATE TABLE ' . $this->quoted( $scratch ) . '.points_at_journal (entry_id bigint unsigned NOT NULL, KEY (entry_id), CONSTRAINT undo_test_cross_db_fk FOREIGN KEY (entry_id) REFERENCES ' . $this->quoted( DB_NAME ) . '.' . $this->quoted( $journal->entries_table() ) . ' (id)) ENGINE=InnoDB' );
 		$created = '' === (string) $wpdb->last_error;
 
 		$suppress  = $wpdb->suppress_errors( true );

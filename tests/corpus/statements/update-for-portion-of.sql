@@ -1,0 +1,1 @@
+UPDATE wp_prices FOR PORTION OF valid FROM '2020-01-01' TO '2021-01-01' SET price = 5 WHERE id = 1

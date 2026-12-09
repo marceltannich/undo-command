@@ -103,7 +103,7 @@ Feature: Turn recording on and off for a site
   Scenario: wp undo enable refuses a table with a journal name that differs from the design and creates nothing
     Given a WP install
 
-    When I run `wp db query "CREATE TABLE wp_undo_rows (id bigint unsigned NOT NULL AUTO_INCREMENT, entry_id bigint unsigned NOT NULL, seq int unsigned NOT NULL, table_name varchar(64) NOT NULL, pk_json varchar(20) NOT NULL, operation char(1) NOT NULL, before_data longblob NULL, after_hash binary(20) NULL, PRIMARY KEY (id), KEY entry_seq (entry_id, seq)) ENGINE=InnoDB"`
+    When I run `wp db query "CREATE TABLE wp_undo_rows (id bigint unsigned NOT NULL AUTO_INCREMENT, entry_id bigint unsigned NOT NULL, seq int unsigned NOT NULL, table_name varbinary(255) NOT NULL, pk_json varbinary(20) NOT NULL, operation char(1) NOT NULL, before_data longblob NULL, after_hash binary(20) NULL, PRIMARY KEY (id), KEY entry_seq (entry_id, seq)) ENGINE=InnoDB"`
     And I run `wp db query "SHOW CREATE TABLE wp_undo_rows" --skip-column-names`
     Then save STDOUT as {ROWS_TABLE_BEFORE}
 
@@ -111,7 +111,7 @@ Feature: Turn recording on and off for a site
     Then the return code should be 1
     And STDERR should be:
       """
-      Error: Table wp_undo_rows exists but does not match the journal definition: column pk_json is varchar(20), expected varchar(255). Nothing was changed. Rename the table, then run 'wp undo enable' again.
+      Error: Table wp_undo_rows exists but does not match the journal definition: column pk_json is varbinary(20), expected varbinary(255). Nothing was changed. Rename the table, then run 'wp undo enable' again.
       """
     And STDOUT should be empty
 
@@ -398,7 +398,7 @@ Feature: Turn recording on and off for a site
         'query',
         function ( $query ) {
           if ( 0 === stripos( ltrim( $query ), 'INSERT' ) && false !== strpos( $query, 'undo_command_enabled' ) ) {
-            return 'INSERT INTO no_such_table_for_qa VALUES (1)';
+            return 'INSERT INTO no_such_table_for_tests VALUES (1)';
           }
           return $query;
         }
@@ -433,7 +433,7 @@ Feature: Turn recording on and off for a site
     When I run `wp db query "SELECT command, status, partial_reasons, excluded_count FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should be:
       """
-      option update blogname After	partial	["unsupported_statement"]	0
+      option update blogname After	ready	NULL	0
       """
 
   Scenario: wp undo disable --yes and wp undo enable are not recorded
@@ -487,7 +487,7 @@ Feature: Turn recording on and off for a site
     Then STDOUT should be:
       """
       Success: Updated 'blogname' option.
-      Recorded as undo entry 1 (partial: unsupported_statement).
+      Recorded as undo entry 1.
       """
 
     When I run `env SHELL_PIPE=0 wp option update blogname Quiet --quiet --no-color`

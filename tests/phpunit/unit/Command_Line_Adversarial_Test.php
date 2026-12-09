@@ -147,9 +147,9 @@ final class Command_Line_Adversarial_Test extends TestCase {
 	 * the key that follows.
 	 */
 	public function test_a_command_named_with_a_secret_word_still_masks_the_argument_that_follows() {
-		$stored = Command_Line::mask( array( 'qa-license', 'activate', 'LIC-QA-123' ), array(), array( 'command_words' => 2 ) );
+		$stored = Command_Line::mask( array( 'test-license', 'activate', 'LIC-TEST-123' ), array(), array( 'command_words' => 2 ) );
 
-		$this->assertStringNotContainsString( 'LIC-QA-123', $stored );
+		$this->assertStringNotContainsString( 'LIC-TEST-123', $stored );
 	}
 
 	public function data_named_secrets_with_separator_characters() {

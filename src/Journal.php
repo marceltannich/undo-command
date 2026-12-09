@@ -32,6 +32,13 @@ class Journal {
 	const STATUS_PARTIAL = 'partial';
 
 	/**
+	 * Status of an entry in which everything was recorded.
+	 *
+	 * @since 1.0.0
+	 */
+	const STATUS_READY = 'ready';
+
+	/**
 	 * Ends every query the recorder sends, so that its `query` filter can
 	 * tell them from statements of the command, also from statements a
 	 * plugin sends from inside another filter while a package query passes.
@@ -46,6 +53,20 @@ class Journal {
 	 * Bytes the `command` column holds: TEXT.
 	 */
 	private const COMMAND_BYTES = 65535;
+
+	/**
+	 * Room in a row INSERT for everything but its row tuples: the column
+	 * list, the qualified table name and the marker, with ample margin.
+	 *
+	 * @since 1.0.0
+	 */
+	const ROWS_STATEMENT_OVERHEAD_BYTES = 262144;
+
+	/**
+	 * Bytes of one row tuple in a row INSERT besides its three hex values:
+	 * `(<entry id, 20 digits>, <seq, 10 digits>, UNHEX('...'), UNHEX('...'), 'U', UNHEX('...')), `.
+	 */
+	private const ROW_TUPLE_TEXT_BYTES = 74;
 
 	/**
 	 * The columns of docs/design.md "The journal", per table, in order: type
@@ -72,8 +93,8 @@ class Journal {
 			'id'          => array( 'bigint unsigned', false, null, true ),
 			'entry_id'    => array( 'bigint unsigned', false, null, false ),
 			'seq'         => array( 'int unsigned', false, null, false ),
-			'table_name'  => array( 'varchar(64)', false, null, false ),
-			'pk_json'     => array( 'varchar(255)', false, null, false ),
+			'table_name'  => array( 'varbinary(255)', false, null, false ),
+			'pk_json'     => array( 'varbinary(255)', false, null, false ),
 			'operation'   => array( 'char(1)', false, null, false ),
 			'before_data' => array( 'longblob', true, null, false ),
 			'after_hash'  => array( 'binary(20)', true, null, false ),
@@ -122,8 +143,8 @@ class Journal {
   id bigint unsigned NOT NULL AUTO_INCREMENT,
   entry_id bigint unsigned NOT NULL,
   seq int unsigned NOT NULL,
-  table_name varchar(64) NOT NULL,
-  pk_json varchar(255) NOT NULL,
+  table_name varbinary(255) NOT NULL,
+  pk_json varbinary(255) NOT NULL,
   operation char(1) NOT NULL,
   before_data longblob NULL,
   after_hash binary(20) NULL,
@@ -176,6 +197,13 @@ class Journal {
 	private $check_error = '';
 
 	/**
+	 * The database that holds the journal, or '' for the connection's current one.
+	 *
+	 * @var string
+	 */
+	private $database_name = '';
+
+	/**
 	 * Creates the journal for a database connection.
 	 *
 	 * @since 1.0.0
@@ -198,6 +226,20 @@ class Journal {
 	 */
 	public function announce_queries_to( $listener ) {
 		$this->query_listener = $listener;
+	}
+
+	/**
+	 * Qualifies every journal query with a database from now on.
+	 *
+	 * The recorder passes the entry's database, read at the first write, so
+	 * that journal writes never reach another database after `$wpdb->select()`.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $database_name The database, or '' for the connection's current one.
+	 */
+	public function use_database( string $database_name ) {
+		$this->database_name = $database_name;
 	}
 
 	/**
@@ -406,11 +448,18 @@ class Journal {
 	 */
 	public function missing_tables_for( int $lower_case_table_names ): array {
 		$query           = $this->announced(
-			$this->database->prepare(
-				'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) IN (LOWER(%s), LOWER(%s))' . self::QUERY_MARKER,
-				$this->entries_table(),
-				$this->rows_table()
-			)
+			'' === $this->database_name
+				? $this->database->prepare(
+					'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) IN (LOWER(%s), LOWER(%s)) LIMIT 10' . self::QUERY_MARKER,
+					$this->entries_table(),
+					$this->rows_table()
+				)
+				: $this->database->prepare(
+					'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND LOWER(TABLE_NAME) IN (LOWER(%s), LOWER(%s)) LIMIT 10' . self::QUERY_MARKER,
+					$this->database_name,
+					$this->entries_table(),
+					$this->rows_table()
+				)
 		);
 		$candidate_names = $this->checked_result(
 			function () use ( $query ) {
@@ -440,21 +489,12 @@ class Journal {
 	 * @return int The id of the entry.
 	 */
 	public function create_entry( array $entry ): int {
-		// The command may read LAST_INSERT_ID() in its next statement; this
-		// INSERT runs in the filter of that statement and must not change it.
 		$this->insert_id_restore_error = '';
-		$query                         = $this->announced( 'SELECT LAST_INSERT_ID()' . self::QUERY_MARKER );
-		$previous_insert_id            = $this->checked_result(
-			function () use ( $query ) {
-				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed text.
-				return $this->database->get_var( $query );
-			}
-		);
 
 		$reasons = self::reasons_json( $entry['reasons'] );
 		// Free text is sent as hex: no byte of it can end the literal, whatever
 		// character set the command switched the connection to.
-		$this->write(
+		list( $entry_id, $restore_error ) = $this->insert_keeping_last_insert_id(
 			'INSERT INTO ' . $this->quoted_entries_table() . ' (blog_id, command, wp_user, system_user, started_at, status, partial_reasons, excluded_count) VALUES (%d, CONVERT(UNHEX(%s) USING utf8mb4), %d, CONVERT(UNHEX(%s) USING utf8mb4), %s, %s, ' . ( null === $reasons ? 'NULL' : '%s' ) . ', %d)',
 			array_merge(
 				array(
@@ -469,20 +509,137 @@ class Journal {
 				array( (int) $entry['excluded_count'] )
 			)
 		);
-
-		$entry_id = (int) $this->database->insert_id;
 		if ( $entry_id <= 0 ) {
 			throw new RuntimeException( 'the database returned no id for the new entry' );
 		}
-
-		// The row exists now; a failure from here on must not lose its id.
-		try {
-			$this->write( 'SELECT LAST_INSERT_ID(%d)', array( (int) $previous_insert_id ) );
-		} catch ( RuntimeException $restore_error ) {
-			$this->insert_id_restore_error = 'LAST_INSERT_ID() could not be set back: ' . $restore_error->getMessage();
-		}
+		$this->insert_id_restore_error = $restore_error;
 
 		return $entry_id;
+	}
+
+	/**
+	 * The bytes one row adds to a row INSERT, every byte counted: the hex of
+	 * its table name, key and before-image, and the text around them.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $table_name  The table name.
+	 * @param string $pk_json     The row's pk_json.
+	 * @param string $before_data The compressed before-image.
+	 * @return int
+	 */
+	public static function row_tuple_bytes( string $table_name, string $pk_json, string $before_data ): int {
+		return self::ROW_TUPLE_TEXT_BYTES + 2 * ( strlen( $table_name ) + strlen( $pk_json ) + strlen( $before_data ) );
+	}
+
+	/**
+	 * Writes before-images of an entry with one INSERT.
+	 *
+	 * The caller keeps a batch at 500 rows or 4 MB of compressed data, and
+	 * its tuples (row_tuple_bytes()) within max_allowed_packet less
+	 * ROWS_STATEMENT_OVERHEAD_BYTES. Text and data are sent as hex, so that
+	 * no byte can end a literal.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int     $entry_id The entry.
+	 * @param array[] $rows     Each with `seq`, `table_name`, `pk_json`, `operation` and `before_data`.
+	 * Table name and key are stored as the bytes they are, so a journal in
+	 * any character set holds them. When LAST_INSERT_ID() could not be set
+	 * back, the rows exist and insert_id_restore_error() says why.
+	 *
+	 * @throws RuntimeException When the write fails; the message names only the error number.
+	 */
+	public function insert_rows( int $entry_id, array $rows ) {
+		$this->insert_id_restore_error = '';
+		if ( array() === $rows ) {
+			return;
+		}
+		$tuples = array();
+		$values = array();
+		foreach ( $rows as $row ) {
+			$tuples[] = '(%d, %d, UNHEX(%s), UNHEX(%s), %s, UNHEX(%s))';
+			array_push( $values, $entry_id, (int) $row['seq'], bin2hex( (string) $row['table_name'] ), bin2hex( (string) $row['pk_json'] ), (string) $row['operation'], bin2hex( (string) $row['before_data'] ) );
+		}
+
+		list( , $this->insert_id_restore_error ) = $this->insert_keeping_last_insert_id(
+			'INSERT INTO ' . $this->quoted_rows_table() . ' (entry_id, seq, table_name, pk_json, operation, before_data) VALUES ' . implode( ', ', $tuples ),
+			$values,
+			true
+		);
+	}
+
+	/**
+	 * Writes the final operation and after-hash of rows of an entry with one UPDATE.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int   $entry_id The entry.
+	 * @param array $results  Sequence number => operation (`U` or `D`) and after-hash (20 bytes, or null).
+	 * @throws RuntimeException When the write fails; the message names only the error number.
+	 */
+	public function update_row_results( int $entry_id, array $results ) {
+		if ( array() === $results ) {
+			return;
+		}
+		$operation_cases = array();
+		$hash_cases      = array();
+		$operations      = array();
+		$hashes          = array();
+		$seqs            = array();
+		foreach ( $results as $seq => $result ) {
+			$operation_cases[] = 'WHEN %d THEN %s';
+			array_push( $operations, (int) $seq, (string) $result[0] );
+			if ( null === $result[1] ) {
+				$hash_cases[] = 'WHEN %d THEN NULL';
+				$hashes[]     = (int) $seq;
+			} else {
+				$hash_cases[] = 'WHEN %d THEN UNHEX(%s)';
+				array_push( $hashes, (int) $seq, bin2hex( (string) $result[1] ) );
+			}
+			$seqs[] = (int) $seq;
+		}
+
+		$this->write(
+			'UPDATE ' . $this->quoted_rows_table() . ' SET operation = CASE seq ' . implode( ' ', $operation_cases ) . ' END, after_hash = CASE seq ' . implode( ' ', $hash_cases ) . ' END WHERE entry_id = %d AND seq IN (' . implode( ', ', array_fill( 0, count( $seqs ), '%d' ) ) . ')',
+			array_merge( $operations, $hashes, array( $entry_id ), $seqs ),
+			true
+		);
+	}
+
+	/**
+	 * The rows of an entry in sequence order, decoded.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int $entry_id The entry.
+	 * @throws RuntimeException When the query fails or a row cannot be decoded.
+	 * @return array[] Each with `seq` (int), `table_name`, `pk_json`, `operation`, `before_data` (as stored),
+	 *                 `before` (the decoded row, or null) and `after_hash` (20 bytes, or null).
+	 */
+	public function rows_of_entry( int $entry_id ): array {
+		$query = $this->announced( $this->database->prepare( 'SELECT seq, table_name, pk_json, operation, before_data, after_hash FROM ' . $this->quoted_rows_table() . ' WHERE entry_id = %d ORDER BY seq LIMIT 18446744073709551615', $entry_id ) . self::QUERY_MARKER );
+		$rows  = $this->checked_result(
+			function () use ( $query ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+				return $this->database->get_results( $query, 'ARRAY_A' );
+			}
+		);
+
+		$decoded = array();
+		foreach ( $rows as $row ) {
+			$decoded[] = array(
+				'seq'         => (int) $row['seq'],
+				'table_name'  => (string) $row['table_name'],
+				'pk_json'     => (string) $row['pk_json'],
+				'operation'   => (string) $row['operation'],
+				'before_data' => null === $row['before_data'] ? null : (string) $row['before_data'],
+				'before'      => null === $row['before_data'] ? null : Row_Image::decode_before_data( (string) $row['before_data'] ),
+				'after_hash'  => null === $row['after_hash'] ? null : (string) $row['after_hash'],
+			);
+		}
+
+		return $decoded;
 	}
 
 	/**
@@ -509,18 +666,22 @@ class Journal {
 	 *
 	 * @param int      $entry_id       The entry.
 	 * @param string   $finished_at    UTC, `Y-m-d H:i:s`.
-	 * @param string   $status         The final status, STATUS_PARTIAL in this version.
+	 * @param string   $status         The final status, STATUS_READY or STATUS_PARTIAL.
 	 * @param string[] $reasons        Reason names in first-seen order.
 	 * @param int      $excluded_count Writes left out of the entry.
+	 * @param int      $row_count      Rows in the journal.
+	 * @param int      $byte_count     Compressed bytes of their before-images.
 	 * @throws RuntimeException When the row could not be written or no longer exists.
 	 */
-	public function close_entry( int $entry_id, string $finished_at, string $status, array $reasons, int $excluded_count ) {
+	public function close_entry( int $entry_id, string $finished_at, string $status, array $reasons, int $excluded_count, int $row_count = 0, int $byte_count = 0 ) {
 		$reasons_json = self::reasons_json( $reasons );
 		$this->write(
-			'UPDATE ' . $this->quoted_entries_table() . ' SET finished_at = %s, status = %s, partial_reasons = ' . ( null === $reasons_json ? 'NULL' : '%s' ) . ', excluded_count = %d WHERE id = %d',
-			null === $reasons_json
-				? array( $finished_at, $status, $excluded_count, $entry_id )
-				: array( $finished_at, $status, $reasons_json, $excluded_count, $entry_id )
+			'UPDATE ' . $this->quoted_entries_table() . ' SET finished_at = %s, status = %s, partial_reasons = ' . ( null === $reasons_json ? 'NULL' : '%s' ) . ', excluded_count = %d, row_count = %d, byte_count = %d WHERE id = %d',
+			array_merge(
+				array( $finished_at, $status ),
+				null === $reasons_json ? array() : array( $reasons_json ),
+				array( $excluded_count, $row_count, $byte_count, $entry_id )
+			)
 		);
 
 		// MySQL counts changed rows only: closing an entry a second time within
@@ -588,53 +749,6 @@ class Journal {
 		return $matching_names;
 	}
 
-	/**
-	 * Compares an existing table with the definition of one journal table.
-	 *
-	 * Anything that changes how a write to the journal behaves is a
-	 * difference: column EXTRA other than AUTO_INCREMENT on `id` (ON UPDATE,
-	 * generated, invisible, expression defaults), CHECK constraints, foreign
-	 * keys from or to the table, and triggers. Character set and collation
-	 * are not compared, so a `text` column may also be `mediumtext` or
-	 * `longtext`, which a conversion to utf8mb4 produces. Integer display
-	 * widths are ignored: MariaDB reports `bigint(20) unsigned` where MySQL 8
-	 * reports `bigint unsigned`.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string $journal_table   `undo_entries` or `undo_rows`.
-	 * @param array  $table_row       `table_type` and `engine` from information_schema.TABLES, and
-	 *                                `is_mariadb` (true when the server is MariaDB, which writes
-	 *                                column defaults differently).
-	 * @param array  $column_rows     `column_name`, `column_type`, `is_nullable`, `column_default` and
-	 *                                `extra` from information_schema.COLUMNS, in ordinal order.
-	 * @param array  $index_rows      `index_name`, `non_unique`, `seq_in_index`, `column_name` and
-	 *                                `sub_part` from information_schema.STATISTICS.
-	 * @param array  $attachment_rows CHECK constraints, foreign keys and triggers, each with `kind`
-	 *                                (`check`, `foreign key`, `referencing foreign key`, `trigger`),
-	 *                                `name` and, for a referencing foreign key, `table`.
-	 * @return string The first difference, or '' when the table matches.
-	 */
-	public static function structure_difference( string $journal_table, array $table_row, array $column_rows, array $index_rows, array $attachment_rows = array() ): string {
-		if ( 'BASE TABLE' !== $table_row['table_type'] ) {
-			return 'it is a ' . strtolower( (string) $table_row['table_type'] );
-		}
-		if ( 0 !== strcasecmp( (string) $table_row['engine'], 'InnoDB' ) ) {
-			return sprintf( 'engine is %s, expected InnoDB', (string) $table_row['engine'] );
-		}
-
-		$column_difference = self::column_difference( self::COLUMNS[ $journal_table ], $column_rows, ! empty( $table_row['is_mariadb'] ) );
-		if ( '' !== $column_difference ) {
-			return $column_difference;
-		}
-
-		$key_difference = self::key_difference( self::KEYS[ $journal_table ], $index_rows );
-		if ( '' !== $key_difference ) {
-			return $key_difference;
-		}
-
-		return self::attachment_difference( $attachment_rows );
-	}
 
 	/**
 	 * The full table names, keyed by the journal table they hold.
@@ -684,12 +798,81 @@ class Journal {
 	 * @return string
 	 */
 	private function quoted_entries_table(): string {
+		return $this->quoted_table( $this->entries_table() );
+	}
+
+	/**
+	 * The rows table, quoted for a query.
+	 *
+	 * @throws RuntimeException When the name cannot be quoted.
+	 * @return string
+	 */
+	private function quoted_rows_table(): string {
+		return $this->quoted_table( $this->rows_table() );
+	}
+
+	/**
+	 * A journal table, quoted and qualified with the journal's database when one is set, for a prepare() template.
+	 *
+	 * @param string $table_name The journal table.
+	 * @throws RuntimeException When a name cannot be quoted. The journal
+	 *                          names come from the table prefix, not from a
+	 *                          statement, so this is a journal failure.
+	 * @return string
+	 */
+	private function quoted_table( string $table_name ): string {
 		try {
-			return Statement::quote_identifier( $this->entries_table() );
+			// Every journal query that names a table is a prepare() template.
+			$quoted_table = self::template_identifier( $table_name );
+			return '' === $this->database_name ? $quoted_table : self::template_identifier( $this->database_name ) . '.' . $quoted_table;
 		} catch ( InvalidArgumentException $invalid_name ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
-			throw new RuntimeException( sprintf( 'the journal table name %s cannot be used: %s', $this->entries_table(), rtrim( lcfirst( $invalid_name->getMessage() ), '.' ) ) );
+			throw new RuntimeException( sprintf( 'the journal table name %s cannot be used: %s', $table_name, rtrim( lcfirst( $invalid_name->getMessage() ), '.' ) ) );
 		}
+	}
+
+	/**
+	 * Runs an INSERT and sets LAST_INSERT_ID() back to what it was before.
+	 *
+	 * Journal rows are written in the `query` filter of the command's
+	 * statements; the command may read LAST_INSERT_ID() in its next statement.
+	 * mysqli_insert_id() and wpdb's insert_id need nothing: the command's own
+	 * statement runs after the package's queries and sets the first, and
+	 * Package_Queries puts back the second.
+	 *
+	 * The value is set back from its decimal text as UNSIGNED, so that an id
+	 * above PHP's integer range survives.
+	 *
+	 * @param string $query_template A fixed INSERT from this class with placeholders.
+	 * @param array  $values         The values for the placeholders.
+	 * @param bool   $row_write      Whether the INSERT writes rows, whose errors are named by number only.
+	 * @throws RuntimeException When LAST_INSERT_ID() cannot be read or the INSERT fails.
+	 * @return array The id of the first inserted row, and why LAST_INSERT_ID() could not be set back ('' when it was).
+	 */
+	private function insert_keeping_last_insert_id( string $query_template, array $values, bool $row_write = false ): array {
+		$query              = $this->announced( 'SELECT LAST_INSERT_ID()' . self::QUERY_MARKER );
+		$previous_insert_id = $this->checked_result(
+			function () use ( $query ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed text.
+				return $this->database->get_var( $query );
+			}
+		);
+
+		$this->write( $query_template, $values, $row_write );
+		$inserted_id = (int) $this->database->insert_id;
+
+		// The rows exist now; a failure from here on must not lose them.
+		$previous_insert_id = (string) $previous_insert_id;
+		try {
+			if ( 1 !== preg_match( '/\A[0-9]{1,20}\z/', $previous_insert_id ) ) {
+				throw new RuntimeException( 'unexpected value' );
+			}
+			$this->write( 'SELECT LAST_INSERT_ID(CAST(%s AS UNSIGNED))', array( $previous_insert_id ) );
+		} catch ( RuntimeException $restore_error ) {
+			return array( $inserted_id, sprintf( 'LAST_INSERT_ID() was changed and could not be set back (MySQL error %d)', $this->error_number() ) );
+		}
+
+		return array( $inserted_id, '' );
 	}
 
 	/**
@@ -698,15 +881,36 @@ class Journal {
 	 * @param string $query_template A fixed query from this class with placeholders; the only
 	 *                               identifier in it is quoted by the helper.
 	 * @param array  $values         The values for the placeholders.
+	 * @param bool   $row_write      Whether it writes row data: its error is named by number only,
+	 *                               because the server's message can quote a value.
 	 * @throws RuntimeException With the database error when the write failed.
 	 */
-	private function write( string $query_template, array $values ) {
+	private function write( string $query_template, array $values, bool $row_write = false ) {
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- The template is fixed text plus an identifier quoted by the helper; every value is a placeholder. The journal is never cached.
 		$result = $this->database->query( $this->announced( $this->database->prepare( $query_template, ...$values ) . self::QUERY_MARKER ) );
 		if ( false === $result ) {
+			if ( $row_write ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
+				throw new RuntimeException( sprintf( 'a journal row write failed (MySQL error %d)', $this->error_number() ) );
+			}
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( self::database_error( (string) $this->database->last_error ) );
 		}
+	}
+
+	/**
+	 * The error number of the connection's last statement, 0 when it cannot be read.
+	 *
+	 * @return int
+	 */
+	private function error_number(): int {
+		$connection = isset( $this->database->dbh ) ? $this->database->dbh : null;
+		// phpcs:ignore WordPress.DB.RestrictedClasses.mysql__mysqli -- Reads the error of the package's own write.
+		if ( ! ( $connection instanceof \mysqli ) ) {
+			return 0;
+		}
+		// phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_errno -- wpdb keeps only the message, which can quote a value.
+		return (int) mysqli_errno( $connection );
 	}
 
 	/**
@@ -717,7 +921,8 @@ class Journal {
 	 */
 	private function announced( string $query ): string {
 		if ( null !== $this->query_listener ) {
-			call_user_func( $this->query_listener, $query );
+			// The listener compares with what the `query` filter sees, after wpdb took out its placeholder escape.
+			call_user_func( $this->query_listener, method_exists( $this->database, 'remove_placeholder_escape' ) ? $this->database->remove_placeholder_escape( $query ) : $query );
 		}
 		return $query;
 	}
@@ -810,7 +1015,7 @@ class Journal {
 
 		return array(
 			'exists'     => true,
-			'difference' => self::structure_difference( $journal_table, $table_row, $column_rows, $index_rows, $this->attachment_rows( $existing_table ) ),
+			'difference' => Journal_Structure::difference( $journal_table, $table_row, $column_rows, $index_rows, $this->attachment_rows( $existing_table ) ),
 		);
 	}
 
@@ -820,7 +1025,7 @@ class Journal {
 	 *
 	 * @param string $table_name The exact table name.
 	 * @throws RuntimeException When a query fails.
-	 * @return array[] Rows as structure_difference() takes them.
+	 * @return array[] Rows as Journal_Structure::difference() takes them.
 	 */
 	private function attachment_rows( string $table_name ): array {
 		$attachment_rows = array();
@@ -889,234 +1094,6 @@ class Journal {
 		);
 	}
 
-	/**
-	 * The first difference between the expected and the existing columns.
-	 *
-	 * @param array[] $expected_columns Columns from self::COLUMNS.
-	 * @param array[] $column_rows      Rows from information_schema.COLUMNS, in ordinal order.
-	 * @param bool    $is_mariadb       Whether MariaDB reported the rows.
-	 * @return string
-	 */
-	private static function column_difference( array $expected_columns, array $column_rows, bool $is_mariadb ): string {
-		$existing_columns = array();
-		foreach ( $column_rows as $column_row ) {
-			$existing_columns[ (string) $column_row['column_name'] ] = $column_row;
-		}
-
-		foreach ( array_keys( $expected_columns ) as $column_name ) {
-			if ( ! isset( $existing_columns[ $column_name ] ) ) {
-				return 'missing column ' . $column_name;
-			}
-		}
-		foreach ( array_keys( $existing_columns ) as $column_name ) {
-			if ( ! isset( $expected_columns[ $column_name ] ) ) {
-				return 'unexpected column ' . $column_name;
-			}
-		}
-
-		$existing_positions = array_flip( array_keys( $existing_columns ) );
-		$expected_position  = 0;
-		foreach ( $expected_columns as $column_name => $expected_column ) {
-			if ( $existing_positions[ $column_name ] !== $expected_position ) {
-				return sprintf( 'column %s is in position %d, expected %d', $column_name, $existing_positions[ $column_name ] + 1, $expected_position + 1 );
-			}
-			++$expected_position;
-
-			$difference = self::single_column_difference( $column_name, $expected_column, $existing_columns[ $column_name ], $is_mariadb );
-			if ( '' !== $difference ) {
-				return $difference;
-			}
-		}
-
-		return '';
-	}
-
-	/**
-	 * The first difference of one column: type, nullability, default, EXTRA.
-	 *
-	 * @param string $column_name     The column name.
-	 * @param array  $expected_column The column from self::COLUMNS.
-	 * @param array  $existing_column The row from information_schema.COLUMNS.
-	 * @param bool   $is_mariadb      Whether MariaDB reported the row.
-	 * @return string
-	 */
-	private static function single_column_difference( string $column_name, array $expected_column, array $existing_column, bool $is_mariadb ): string {
-		list( $expected_type, $expected_nullable, $expected_default, $expected_auto_increment ) = $expected_column;
-
-		$existing_type = preg_replace( '/^(tinyint|smallint|mediumint|int|bigint)\(\d+\)/', '$1', strtolower( (string) $existing_column['column_type'] ) );
-		// Converting a table to utf8mb4 widens TEXT so that it still holds as
-		// many characters; a wider text column stores everything `text` does.
-		$widened_text = 'text' === $expected_type && in_array( $existing_type, array( 'mediumtext', 'longtext' ), true );
-		if ( $expected_type !== $existing_type && ! $widened_text ) {
-			return sprintf( 'column %s is %s, expected %s', $column_name, $existing_type, $expected_type );
-		}
-
-		$existing_nullable = 'YES' === $existing_column['is_nullable'];
-		if ( $expected_nullable !== $existing_nullable ) {
-			return $existing_nullable
-				? sprintf( 'column %s allows NULL, expected NOT NULL', $column_name )
-				: sprintf( 'column %s is NOT NULL, expected NULL', $column_name );
-		}
-
-		$existing_default = self::normalised_default( $existing_column['column_default'], $is_mariadb );
-		if ( $expected_default !== $existing_default ) {
-			return sprintf( 'column %s has %s, expected %s', $column_name, self::describe_default( $existing_default ), self::describe_default( $expected_default ) );
-		}
-
-		return self::extra_difference( $column_name, (string) $existing_column['extra'], $expected_auto_increment );
-	}
-
-	/**
-	 * The first difference in a column's EXTRA: only AUTO_INCREMENT on `id` is allowed.
-	 *
-	 * @param string $column_name             The column name.
-	 * @param string $extra                   EXTRA from information_schema.COLUMNS.
-	 * @param bool   $expected_auto_increment Whether the column is AUTO_INCREMENT in the design.
-	 * @return string
-	 */
-	private static function extra_difference( string $column_name, string $extra, bool $expected_auto_increment ): string {
-		$existing_auto_increment = 1 === preg_match( '/\bauto_increment\b/i', $extra );
-		if ( $expected_auto_increment !== $existing_auto_increment ) {
-			return $expected_auto_increment
-				? sprintf( 'column %s has no AUTO_INCREMENT', $column_name )
-				: sprintf( 'column %s has AUTO_INCREMENT, expected none', $column_name );
-		}
-
-		$other_extra = trim( preg_replace( '/\s+/', ' ', preg_replace( '/\bauto_increment\b/i', '', $extra ) ) );
-		if ( '' === $other_extra ) {
-			return '';
-		}
-		// MySQL writes `on update CURRENT_TIMESTAMP`, MariaDB `on update current_timestamp()`.
-		if ( 1 === preg_match( '/\bon update (\S+)/i', $other_extra, $on_update ) ) {
-			return sprintf( 'column %s has ON UPDATE %s', $column_name, strtoupper( preg_replace( '/\(\)$/', '', $on_update[1] ) ) );
-		}
-		if ( 1 === preg_match( '/\b(virtual|stored|persistent) generated\b/i', $other_extra ) ) {
-			return sprintf( 'column %s is generated', $column_name );
-		}
-		if ( 1 === preg_match( '/\binvisible\b/i', $other_extra ) ) {
-			return sprintf( 'column %s is invisible', $column_name );
-		}
-		if ( 1 === preg_match( '/\bdefault_generated\b/i', $other_extra ) ) {
-			return sprintf( 'column %s has an expression as its default', $column_name );
-		}
-
-		return sprintf( "column %s has EXTRA '%s'", $column_name, $other_extra );
-	}
-
-	/**
-	 * A column default as one string, or null for none.
-	 *
-	 * MySQL returns SQL NULL for no default and the bare value otherwise, so a
-	 * string default 'NULL' arrives as the text NULL. MariaDB writes no default
-	 * as the text NULL and quotes string defaults (`''`, `'NULL'`).
-	 *
-	 * @param string|null $column_default COLUMN_DEFAULT from information_schema.
-	 * @param bool        $is_mariadb     Whether MariaDB reported it.
-	 * @return string|null
-	 */
-	private static function normalised_default( $column_default, bool $is_mariadb ) {
-		if ( null === $column_default ) {
-			return null;
-		}
-		$column_default = (string) $column_default;
-		if ( ! $is_mariadb ) {
-			return $column_default;
-		}
-		if ( 'NULL' === $column_default ) {
-			return null;
-		}
-		if ( strlen( $column_default ) >= 2 && "'" === $column_default[0] && "'" === substr( $column_default, -1 ) ) {
-			return str_replace( "''", "'", substr( $column_default, 1, -1 ) );
-		}
-
-		return $column_default;
-	}
-
-	/**
-	 * Describes a default for a difference message.
-	 *
-	 * @param string|null $column_default A normalised default.
-	 * @return string
-	 */
-	private static function describe_default( $column_default ): string {
-		return null === $column_default ? 'no default' : "default '" . $column_default . "'";
-	}
-
-	/**
-	 * Names the first CHECK constraint, foreign key or trigger.
-	 *
-	 * @param array[] $attachment_rows See structure_difference().
-	 * @return string
-	 */
-	private static function attachment_difference( array $attachment_rows ): string {
-		foreach ( $attachment_rows as $attachment_row ) {
-			switch ( $attachment_row['kind'] ) {
-				case 'check':
-					return 'it has a CHECK constraint ' . $attachment_row['name'];
-				case 'foreign key':
-					return 'it has a foreign key ' . $attachment_row['name'];
-				case 'referencing foreign key':
-					return sprintf( 'it is referenced by the foreign key %s of table %s', $attachment_row['name'], $attachment_row['table'] );
-				case 'trigger':
-					return 'it has a trigger ' . $attachment_row['name'];
-				default:
-					return sprintf( 'it has a %s %s', $attachment_row['kind'], $attachment_row['name'] );
-			}
-		}
-
-		return '';
-	}
-
-	/**
-	 * The first difference between the expected and the existing keys.
-	 *
-	 * @param array[] $expected_keys Keys from self::KEYS.
-	 * @param array[] $index_rows    Rows from information_schema.STATISTICS.
-	 * @return string
-	 */
-	private static function key_difference( array $expected_keys, array $index_rows ): string {
-		usort(
-			$index_rows,
-			static function ( $first, $second ) {
-				return array( (string) $first['index_name'], (int) $first['seq_in_index'] ) <=> array( (string) $second['index_name'], (int) $second['seq_in_index'] );
-			}
-		);
-
-		$existing_keys = array();
-		foreach ( $index_rows as $index_row ) {
-			$key_name = (string) $index_row['index_name'];
-			if ( ! isset( $existing_keys[ $key_name ] ) ) {
-				$existing_keys[ $key_name ] = array( '0' === (string) $index_row['non_unique'], array() );
-			}
-			$key_column = (string) $index_row['column_name'];
-			if ( null !== $index_row['sub_part'] ) {
-				$key_column .= '(' . $index_row['sub_part'] . ')';
-			}
-			$existing_keys[ $key_name ][1][] = $key_column;
-		}
-
-		foreach ( $expected_keys as $key_name => $expected_key ) {
-			$label = 'PRIMARY' === $key_name ? 'primary key' : 'key ' . $key_name;
-			if ( ! isset( $existing_keys[ $key_name ] ) ) {
-				return 'missing ' . $label;
-			}
-			list( $expected_unique, $expected_key_columns ) = $expected_key;
-			list( $existing_unique, $existing_key_columns ) = $existing_keys[ $key_name ];
-			if ( $expected_key_columns !== $existing_key_columns ) {
-				return sprintf( '%s is (%s), expected (%s)', $label, implode( ', ', $existing_key_columns ), implode( ', ', $expected_key_columns ) );
-			}
-			if ( $expected_unique !== $existing_unique ) {
-				return sprintf( '%s is %s, expected %s', $label, $existing_unique ? 'unique' : 'not unique', $expected_unique ? 'unique' : 'not unique' );
-			}
-		}
-		foreach ( array_keys( $existing_keys ) as $key_name ) {
-			if ( ! isset( $expected_keys[ $key_name ] ) ) {
-				return 'unexpected key ' . $key_name;
-			}
-		}
-
-		return '';
-	}
 
 	/**
 	 * A database error for a message, which wpdb sometimes leaves empty.
@@ -1127,5 +1104,16 @@ class Journal {
 	private static function database_error( string $database_error ): string {
 		$database_error = rtrim( trim( $database_error ), '.' );
 		return '' === $database_error ? 'the database gave no reason' : $database_error;
+	}
+
+	/**
+	 * Quotes an identifier for a prepare() template: `%` in a name would read as a placeholder, so it is doubled.
+	 *
+	 * @param string $name Unquoted identifier.
+	 * @throws \InvalidArgumentException For a name Statement::quote_identifier() refuses.
+	 * @return string
+	 */
+	private static function template_identifier( string $name ): string {
+		return str_replace( '%', '%%', Statement::quote_identifier( $name ) );
 	}
 }
