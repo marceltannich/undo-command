@@ -17,14 +17,14 @@ namespace Tannich\Undo_Command;
  * as decimal text, so that an unsigned value above PHP's integer range
  * survives.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Statement_Counts {
 
 	/**
 	 * The counts of the connection's last statement, or null without a mysqli connection.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database The wpdb object.
 	 * @return array|null `matched` (int, or null when the info text holds no number), `affected`, `errno`,
@@ -56,7 +56,7 @@ final class Statement_Counts {
 	 * The server writes the text in its message language, but always with
 	 * rows matched first, then changed, then warnings.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $info What mysqli_info() returned.
 	 * @return int|null Null when the text holds no number.

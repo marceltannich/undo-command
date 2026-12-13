@@ -14,14 +14,14 @@ namespace Tannich\Undo_Command;
  * `WP_CLI_UNDO` is not `0`, the command is not a `wp undo` subcommand,
  * and the site passes the refusal checks of `wp undo enable`.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Run_Checks {
 
 	/**
 	 * The checks on every run, in the order of docs/design.md, without any query.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param mixed        $option_value      The stored value of the option, false when it does not exist.
 	 * @param string|false $environment_value WP_CLI_UNDO from the environment, false when not set.

@@ -14,7 +14,7 @@ namespace Tannich\Undo_Command;
  * Pure functions without queries: Journal reads the rows and passes them in,
  * so that the comparison can be tested without a database.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Journal_Structure {
 
@@ -30,7 +30,7 @@ final class Journal_Structure {
 	 * widths are ignored: MariaDB reports `bigint(20) unsigned` where MySQL 8
 	 * reports `bigint unsigned`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $journal_table   A key of Journal_Schema::COLUMNS and Journal_Schema::KEYS.
 	 * @param array  $table_row       `table_type` and `engine` from information_schema.TABLES, and

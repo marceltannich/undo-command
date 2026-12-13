@@ -12,7 +12,7 @@ use WP_CLI;
 /**
  * Sends the recorder's warnings, "Recorded as" line and debug lines to WP-CLI.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Output {
 
@@ -26,7 +26,7 @@ final class Output {
 	/**
 	 * Creates an output that hands every message to $sink.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param callable $sink Receives `warning`, `log` or `debug`, and the message. Tests pass one that collects.
 	 */
@@ -39,7 +39,7 @@ final class Output {
 	 *
 	 * The "Recorded as" line is a `log` and prints only on a terminal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return Output
 	 */
@@ -62,7 +62,7 @@ final class Output {
 	/**
 	 * Prints a warning.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $message The text.
 	 */
@@ -73,7 +73,7 @@ final class Output {
 	/**
 	 * Prints a line of normal output.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $message The text.
 	 */
@@ -84,7 +84,7 @@ final class Output {
 	/**
 	 * Prints a line for `--debug=undo`. It never holds a value of a row or statement.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $message The text.
 	 */
@@ -95,7 +95,7 @@ final class Output {
 	/**
 	 * Whether STDOUT of this process is positively a terminal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -116,7 +116,7 @@ final class Output {
 	 * it is set. Otherwise posix_isatty(), else stream_isatty(). Without a
 	 * way to ask, the answer is no.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string|false $shell_pipe   The SHELL_PIPE environment variable, false when not set.
 	 * @param bool|null    $posix_isatty What posix_isatty( STDOUT ) said, null when it cannot be asked.
@@ -140,7 +140,7 @@ final class Output {
 	/**
 	 * Text cut to at most $characters characters, with `...` at the end when it was cut.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $text       Valid UTF-8, as printable() returns it.
 	 * @param int    $characters The most characters to keep, `...` included; at least 4.
@@ -162,7 +162,7 @@ final class Output {
 	 * the byte order mark become `?`, so that a table name, command line or
 	 * status cannot move the cursor, hide a line or show its text reordered.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $text The text.
 	 * @return string

@@ -14,7 +14,7 @@ use RuntimeException;
  *
  * See docs/design.md "Order of checks", "Conflicts" and "Restore".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Restore_Session {
 
@@ -70,7 +70,7 @@ final class Restore_Session {
 	/**
 	 * Creates the session of one undo.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb           $database The database connection.
 	 * @param Package_Queries $queries  Sends the package's queries.
@@ -85,7 +85,7 @@ final class Restore_Session {
 	/**
 	 * Reads the session values the checks and the restore depend on.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When a query fails.
 	 * @return array `sql_mode`, `character_set_client`, `character_set_connection`, `character_set_results`
@@ -134,7 +134,7 @@ final class Restore_Session {
 	 * The same modes and character sets as the recorder's session check, and
 	 * text returned as utf8mb4, as the after-hashes were read.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $session The values read().
 	 * @return string
@@ -169,7 +169,7 @@ final class Restore_Session {
 	/**
 	 * Sets the session's time zone to UTC, in which TIMESTAMP values were recorded.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When the statement fails.
 	 */
@@ -184,7 +184,7 @@ final class Restore_Session {
 	/**
 	 * Sets the time zone back after use_utc(), and warns when that fails.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function restore_time_zone() {
 		if ( null === $this->saved_time_zone ) {
@@ -200,7 +200,7 @@ final class Restore_Session {
 	/**
 	 * Adds NO_AUTO_VALUE_ON_ZERO to the session's SQL mode, so that a row put back with an AUTO_INCREMENT value of 0 keeps it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When the statement fails.
 	 */
@@ -218,7 +218,7 @@ final class Restore_Session {
 	/**
 	 * Sets the SQL mode back after allow_zero_auto_values(), and warns when that fails.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function restore_sql_mode() {
 		if ( null === $this->saved_sql_mode ) {

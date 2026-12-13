@@ -2,7 +2,7 @@
 
 **Undo for WP-CLI.** Every WP-CLI command that changes the database is recorded, row by row. When a command did something you did not mean, `wp undo last` puts back exactly the rows it changed and nothing else.
 
-> Status: heading for 0.1.0, the first release. After `wp undo enable`, single-table `UPDATE` and `DELETE` statements, single-row inserts and single-row `INSERT ... ON DUPLICATE KEY UPDATE` are recorded row by row, inserts and upserts only when the package knows their keys exactly (see [What it cannot undo](#what-it-cannot-undo)). Entries older than 30 days are deleted when a later recorded command ends. `wp undo list` and `wp undo show` show the entries, and `wp undo revert` and `wp undo last` undo one entry with status `ready`. `wp undo prune` and the other items of [docs/roadmap.md](docs/roadmap.md) come later.
+> Status: 0.1.0, the first release. See [CHANGELOG.md](CHANGELOG.md). After `wp undo enable`, single-table `UPDATE` and `DELETE` statements, single-row inserts and single-row `INSERT ... ON DUPLICATE KEY UPDATE` are recorded row by row, inserts and upserts only when the package knows their keys exactly (see [What it cannot undo](#what-it-cannot-undo)). Entries older than 30 days are deleted when a later recorded command ends. `wp undo list` and `wp undo show` show the entries, and `wp undo revert` and `wp undo last` undo one entry with status `ready`. `wp undo prune` and the other items of [docs/roadmap.md](docs/roadmap.md) come later.
 
 ## The problem
 

@@ -16,56 +16,56 @@ namespace Tannich\Undo_Command;
  * and never with `memory_limit` at -1. Both are fixed in 1.0.0: tests lower
  * them through the constructor, nothing else can.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Recording_Limits {
 
 	/**
 	 * The size limit of an entry: 256 MB of compressed rows.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const SIZE_LIMIT = 268435456;
 
 	/**
 	 * The smallest distance to memory_limit at which the guard fires: 32 MB.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const MEMORY_MARGIN = 33554432;
 
 	/**
 	 * Warning when the size limit stopped recording.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const SIZE_WARNING = 'The undo entry reached the size limit of 256 MB. Recording stopped; the entry is marked partial.';
 
 	/**
 	 * Warning when the memory guard stopped recording.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const MEMORY_WARNING = "PHP's memory limit is close. Recording stopped; the entry is marked partial.";
 
 	/**
 	 * Warning when a single row was larger than the package reads at once (8 MB).
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ROW_SIZE_WARNING = 'A row larger than 8 MB cannot be recorded. Recording stopped; the entry is marked partial.';
 
 	/**
 	 * Warning when a single row would not fit into one journal write under the server's max_allowed_packet.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const PACKET_WARNING = "A row does not fit into one journal write under the server's max_allowed_packet. Recording stopped; the entry is marked partial.";
 
 	/**
 	 * The warning of each way a limit can stop recording, keyed as Before_Image reports the stop.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const WARNINGS = array(
 		'size'   => self::SIZE_WARNING,
@@ -77,7 +77,7 @@ final class Recording_Limits {
 	/**
 	 * Estimated bytes of the rows fetched at once. A single row above it is not read: `size_limit`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const FETCH_BUDGET_BYTES = 8388608;
 
@@ -87,7 +87,7 @@ final class Recording_Limits {
 	 * Text and JSON rarely compress better than this; the check after
 	 * decoding uses the row's real size.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const RESTORE_DECODE_FACTOR = 10;
 
@@ -97,21 +97,21 @@ final class Recording_Limits {
 	 * the package marker, wpdb's filtered copy and the client's send buffer,
 	 * each about twice the row.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const RESTORE_WRITE_COPIES = 8;
 
 	/**
 	 * Values fetched at once, so that a table with many columns is fetched in smaller groups.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const FETCH_BUDGET_VALUES = 50000;
 
 	/**
 	 * Copies of a fetched value's bytes while it is read: the client's result buffer and the PHP string.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const FETCH_COPIES = 2;
 
@@ -119,7 +119,7 @@ final class Recording_Limits {
 	 * Bytes PHP needs for each value it receives besides the value itself:
 	 * wpdb keeps every row as an object and returns it as an array.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const VALUE_OVERHEAD_BYTES = 160;
 
@@ -147,7 +147,7 @@ final class Recording_Limits {
 	/**
 	 * Creates the limits. Only tests pass arguments.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int           $size_limit   The size limit in bytes.
 	 * @param callable|null $memory_usage Returns the memory in use; memory_get_usage( true ) when null.
@@ -170,7 +170,7 @@ final class Recording_Limits {
 	/**
 	 * Whether a row of this many compressed bytes still fits after the bytes already counted.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $counted_bytes Compressed bytes of the entry so far, held rows included.
 	 * @param int $row_bytes     Compressed bytes of the next row.
@@ -183,7 +183,7 @@ final class Recording_Limits {
 	/**
 	 * Whether the process is so close to memory_limit that recording has to stop.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -197,7 +197,7 @@ final class Recording_Limits {
 	 * Runs before a read whose size the server estimated, so that the read
 	 * itself cannot take the process past the limit.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $more_bytes The memory the next step is predicted to need.
 	 * @return bool
@@ -214,7 +214,7 @@ final class Recording_Limits {
 	/**
 	 * The memory use above which the guard fires: the limit minus max(32 MB, a quarter of it).
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $limit_bytes memory_limit in bytes, above 0.
 	 * @return int
@@ -226,7 +226,7 @@ final class Recording_Limits {
 	/**
 	 * Whether a group of rows to fetch is full before this row: 8 MB of estimated size or 50,000 values.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array[] $group       The rows in the group.
 	 * @param int     $group_bytes Their estimated size.
@@ -242,7 +242,7 @@ final class Recording_Limits {
 	/**
 	 * The memory a fetch of rows is predicted to need: the copies of their bytes and the cost of every value.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $details   Table details.
 	 * @param int   $row_count Rows in the fetch.
@@ -256,7 +256,7 @@ final class Recording_Limits {
 	/**
 	 * A memory_limit value in bytes, or 0 for no limit or a value that cannot be read.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $memory_limit The ini value, such as `128M`.
 	 * @return int

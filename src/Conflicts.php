@@ -14,35 +14,35 @@ use RuntimeException;
  *
  * See docs/design.md "Conflicts".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Conflicts {
 
 	/**
 	 * A row the command updated or inserted has changed since.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const CHANGED = 'changed';
 
 	/**
 	 * A row the command updated or inserted is gone.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const DELETED = 'deleted';
 
 	/**
 	 * A row the command deleted has a row with its primary key or a unique index again.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const KEY_REUSED = 'key_reused';
 
 	/**
 	 * A row the command deleted has a row with its logical key again, in a core table without a unique index on it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const LOGICAL_KEY_REUSED = 'logical_key_reused';
 
@@ -75,7 +75,7 @@ final class Conflicts {
 	/**
 	 * Creates the conflict check for a connection.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb            $database           The database connection.
 	 * @param Package_Queries  $queries            Sends the package's queries.
@@ -96,7 +96,7 @@ final class Conflicts {
 	/**
 	 * The conflict of one row, or '' when it can be restored.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string      $operation    The recorded operation: `U`, `D` or `I`.
 	 * @param string|null $after_hash   The recorded after-hash, null for a deleted row.
@@ -116,7 +116,7 @@ final class Conflicts {
 	/**
 	 * What a conflict means, for the line that names the row.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $kind CHANGED, DELETED, KEY_REUSED or LOGICAL_KEY_REUSED.
 	 * @return string
@@ -137,7 +137,7 @@ final class Conflicts {
 	/**
 	 * What a conflict found by find() means, naming the newer row for a reused unique index or logical key.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $conflict A conflict from find().
 	 * @return string
@@ -157,7 +157,7 @@ final class Conflicts {
 	/**
 	 * The conflicts among rows of one table.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string   $quoted_table  The table, quoted and qualified.
 	 * @param array    $details       Table details from Table_Details::of().
@@ -200,7 +200,7 @@ final class Conflicts {
 	/**
 	 * The after-hash function applied to the rows that exist now, by pk_json; a missing key has no entry.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string   $quoted_table The table, quoted and qualified.
 	 * @param array    $details      Table details from Table_Details::of().

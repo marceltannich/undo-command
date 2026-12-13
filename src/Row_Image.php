@@ -19,14 +19,14 @@ use RuntimeException;
  * as in the after-hash. `pk_json` uses the same values. Every function is
  * binary safe.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Row_Image {
 
 	/**
 	 * Bytes the journal's `pk_json` column holds.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const PK_JSON_BYTES = 255;
 
@@ -49,7 +49,7 @@ final class Row_Image {
 	/**
 	 * A column value as text, the way the after-hash and the JSON write it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param mixed $value A value as wpdb returned it: string, null, or int and float from a driver option.
 	 * @return string|null Null for SQL NULL.
@@ -74,7 +74,7 @@ final class Row_Image {
 	/**
 	 * The JSON value of a column: null, the text when it is valid UTF-8, or `{"base64": ...}`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param mixed $value A value as wpdb returned it.
 	 * @return string|array|null
@@ -91,7 +91,7 @@ final class Row_Image {
 	/**
 	 * The compressed `before_data` of a row.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $row The row as wpdb returned it with ARRAY_A, columns in server order.
 	 * @throws RuntimeException When the row cannot be encoded or compressed; never returns a wrong row.
@@ -116,7 +116,7 @@ final class Row_Image {
 	 * escaped length, so that ordinary text is not counted six times. A fixed
 	 * part covers zlib's state, and each value adds a fixed cost.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $row The row as wpdb returned it.
 	 * @return int
@@ -144,7 +144,7 @@ final class Row_Image {
 	/**
 	 * The `pk_json` of a row, such as `{"ID":"42"}`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array    $row                 The row as wpdb returned it.
 	 * @param string[] $primary_key_columns The primary key columns in key order, as the server names them.
@@ -166,7 +166,7 @@ final class Row_Image {
 	/**
 	 * The values of a `pk_json`, as bytes, keyed by column.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $pk_json A `pk_json` written by pk_json().
 	 * @throws RuntimeException When the text is not such a key.
@@ -179,7 +179,7 @@ final class Row_Image {
 	/**
 	 * The row stored in a `before_data`, values as bytes or null, columns in stored order.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $before_data A `before_data` written by before_data().
 	 * @throws RuntimeException When it cannot be decoded.
@@ -200,7 +200,7 @@ final class Row_Image {
 	 * Columns sorted by name byte by byte; each adds `<length of name>:<name>`,
 	 * then `N` for SQL NULL or `S<length of value>:<value>`. Lengths in bytes.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $row The row as wpdb returned it.
 	 * @return string

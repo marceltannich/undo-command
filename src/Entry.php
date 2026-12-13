@@ -19,7 +19,7 @@ use Throwable;
  * warning and the reason `recording_error`; nothing in here throws to the
  * command.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Entry {
 
@@ -137,7 +137,7 @@ final class Entry {
 	/**
 	 * Creates the entry of one command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb             $database     The database connection.
 	 * @param Journal           $journal      The journal on the same connection.
@@ -160,7 +160,7 @@ final class Entry {
 	/**
 	 * Takes the start of recording: when it started, the command line and the system user.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $command_line The masked command line.
 	 */
@@ -173,7 +173,7 @@ final class Entry {
 	/**
 	 * The entry's id, once its row exists.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int|null
 	 */
@@ -184,7 +184,7 @@ final class Entry {
 	/**
 	 * Forgets the entry's id after a ROLLBACK removed the row.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function forget_id() {
 		$this->entry_id = null;
@@ -193,7 +193,7 @@ final class Entry {
 	/**
 	 * The reasons collected so far, in first-seen order.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[]
 	 */
@@ -204,7 +204,7 @@ final class Entry {
 	/**
 	 * The number of excluded statements and rows so far.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int
 	 */
@@ -215,7 +215,7 @@ final class Entry {
 	/**
 	 * Counts excluded statements or rows; a negative number takes them back.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $count How many.
 	 */
@@ -226,7 +226,7 @@ final class Entry {
 	/**
 	 * Whether this command is not recorded at all.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -237,7 +237,7 @@ final class Entry {
 	/**
 	 * Marks the command as not recorded at all.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function mark_not_recorded() {
 		$this->not_recorded = true;
@@ -246,7 +246,7 @@ final class Entry {
 	/**
 	 * Whether recording stopped.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -257,7 +257,7 @@ final class Entry {
 	/**
 	 * Whether the closer ran.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -268,7 +268,7 @@ final class Entry {
 	/**
 	 * Marks the entry as closed: later writes are late writes.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function mark_closed() {
 		$this->closed = true;
@@ -277,7 +277,7 @@ final class Entry {
 	/**
 	 * Adds reasons once each, in first-seen order, and writes new ones to the journal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string[] $reasons Reason names.
 	 */
@@ -298,7 +298,7 @@ final class Entry {
 	/**
 	 * Whether there is anything to record: a reason, or a row.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -326,7 +326,7 @@ final class Entry {
 	 * dropped, so that the memory goes back to the command. Only the warning
 	 * of the limit that stopped recording prints.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $warning Recording_Limits::SIZE_WARNING or MEMORY_WARNING.
 	 */
@@ -347,7 +347,7 @@ final class Entry {
 	/**
 	 * Writes the closing state of the entry row: status, end time, reasons, counts.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $status Journal::STATUS_READY or Journal::STATUS_PARTIAL.
 	 * @throws Throwable When the write fails.
@@ -373,7 +373,7 @@ final class Entry {
 	 * rows written inside it are gone, and the counts kept in memory would
 	 * name rows the journal does not hold.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function count_rows_from_journal() {
 		$this->count_from_journal = true;
@@ -382,7 +382,7 @@ final class Entry {
 	/**
 	 * Whether the entry row is still in the journal, after a ROLLBACK that may have removed it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws Throwable When the read fails.
 	 * @return bool
@@ -398,7 +398,7 @@ final class Entry {
 	/**
 	 * Drops the rows held for a batch and says how many went.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int
 	 */
@@ -409,7 +409,7 @@ final class Entry {
 	/**
 	 * The journal the entry is written to.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return Journal
 	 */
@@ -420,7 +420,7 @@ final class Entry {
 	/**
 	 * Notes that all reasons are in the journal, after a closing write.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function note_reasons_stored() {
 		$this->stored_reason_count = count( $this->reasons );
@@ -434,7 +434,7 @@ final class Entry {
 	 * that may open a transaction, so that their journal writes still
 	 * commit on their own. Never throws: a failure becomes a warning.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param bool $all_held_rows Whether to write every held row, not only full batches.
 	 */
@@ -475,7 +475,7 @@ final class Entry {
 	 * every held row belongs to a write that committed on its own. The
 	 * closer commits these writes with the entry's closing write.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function write_held_rows_at_close() {
 		if ( null !== $this->entry_id ) {
@@ -517,7 +517,7 @@ final class Entry {
 	 * entry. The closer deletes the entry again when the statement inserted
 	 * nothing and the entry holds nothing else.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function create_before_insert() {
 		if ( null === $this->entry_id && ! $this->not_recorded && ! $this->transactions->may_be_open() && $this->session->package_queries_allowed() ) {
@@ -530,7 +530,7 @@ final class Entry {
 	 *
 	 * Never while a transaction may be open, where the delete could be rolled back; the entry then stays `recording`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function delete_if_empty() {
 		if ( null === $this->entry_id || $this->not_recorded || $this->has_something_to_record() || $this->transactions->may_be_open() ) {
@@ -551,7 +551,7 @@ final class Entry {
 	/**
 	 * Writes the entry row with status `recording`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool Whether the row exists now.
 	 */
@@ -605,7 +605,7 @@ final class Entry {
 	 *
 	 * That happens with `wp db clean`. If so, the missing-table warning says so.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -631,7 +631,7 @@ final class Entry {
 	/**
 	 * Prints the missing-table warning once.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $table_name The missing table.
 	 */
@@ -645,7 +645,7 @@ final class Entry {
 	 * Runs once; the warning prints once. When the entry row itself cannot
 	 * be written, the "could not record" warning prints instead.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Throwable $error What went wrong.
 	 */
@@ -665,7 +665,7 @@ final class Entry {
 	/**
 	 * Prints a warning once per kind.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $kind    Kind of warning.
 	 * @param string $message The text.
@@ -681,7 +681,7 @@ final class Entry {
 	/**
 	 * The message of an error for a warning, without a final full stop.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Throwable $error The error.
 	 * @return string
@@ -694,7 +694,7 @@ final class Entry {
 	/**
 	 * Marks the entry partial with $reasons and says why under `--debug=undo`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string   $label   The statement, as Statement_Router::label() names it.
 	 * @param string[] $reasons Reason names.
@@ -708,7 +708,7 @@ final class Entry {
 	/**
 	 * Sends a line to `--debug=undo`. It never holds a value.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $message The text.
 	 */
@@ -719,7 +719,7 @@ final class Entry {
 	/**
 	 * Prints the "Recorded as" line.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $message The text.
 	 */

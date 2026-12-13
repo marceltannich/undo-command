@@ -18,7 +18,7 @@ use RuntimeException;
  * recorder checks once per command that both exist. Reads and writes of
  * entries and rows are Journal's.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Journal_Schema {
 
@@ -27,7 +27,7 @@ final class Journal_Schema {
 	 * as MySQL 8 spells it, nullable, default (null for none) and whether the
 	 * column is AUTO_INCREMENT.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const COLUMNS = array(
 		Journal::ENTRIES_TABLE => array(
@@ -61,7 +61,7 @@ final class Journal_Schema {
 	 * The keys of docs/design.md "The journal", per table: name, whether it is
 	 * unique, and its columns in order.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const KEYS = array(
 		Journal::ENTRIES_TABLE => array(
@@ -80,7 +80,7 @@ final class Journal_Schema {
 	 * docs/design.md without its comments. COLUMNS and KEYS describe the same
 	 * tables; the check after CREATE TABLE fails if the two drift apart.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const CREATE_DEFINITIONS = array(
 		Journal::ENTRIES_TABLE => "
@@ -146,7 +146,7 @@ final class Journal_Schema {
 	/**
 	 * Creates the schema of a journal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb        $database The database connection.
 	 * @param Journal|null $journal  The journal on the same connection; a new one when null.
@@ -159,7 +159,7 @@ final class Journal_Schema {
 	/**
 	 * Name of the table that holds one row per recorded command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -170,7 +170,7 @@ final class Journal_Schema {
 	/**
 	 * Name of the table that holds the recorded rows of every entry.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -184,7 +184,7 @@ final class Journal_Schema {
 	 * A long table prefix can make a name longer than the 64 characters
 	 * MySQL and MariaDB allow.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string The reason, as a sentence, or '' when both names can be used.
 	 */
@@ -209,7 +209,7 @@ final class Journal_Schema {
 	 * table is never altered, renamed or dropped, also not one that step 2
 	 * created and step 3 rejects.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[] The tables this call created.
 	 */
@@ -280,7 +280,7 @@ final class Journal_Schema {
 	/**
 	 * Why the last install() could not check an existing journal table before creating anything.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string A sentence that names the table and the database error, or '' when every check ran.
 	 */
@@ -291,7 +291,7 @@ final class Journal_Schema {
 	/**
 	 * Why the last install() could not create or verify the tables.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string The reason, or '' when there was none.
 	 */
@@ -302,7 +302,7 @@ final class Journal_Schema {
 	/**
 	 * The existing table that made the last install() stop before creating anything.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[] `table` and `difference`, or an empty array when no table differed.
 	 */
@@ -316,7 +316,7 @@ final class Journal_Schema {
 	 * The same inspection as install() step 1: engine InnoDB, columns, keys,
 	 * and no trigger, CHECK or foreign key. A missing table is not a difference.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When a query fails.
 	 * @return string[] `table` and `difference`, or an empty array when every existing table matches.
@@ -337,7 +337,7 @@ final class Journal_Schema {
 	/**
 	 * Why `wp undo` commands cannot read the journal: the first journal table that is missing, or ''.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $lower_case_table_names The server's lower_case_table_names.
 	 * @throws RuntimeException When the query fails.
@@ -351,7 +351,7 @@ final class Journal_Schema {
 	/**
 	 * The server's lower_case_table_names.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When the query fails.
 	 * @return int
@@ -373,7 +373,7 @@ final class Journal_Schema {
 	 * runs at the same moment instead of reading it again. The query is
 	 * qualified with the journal's database and announced as a package query.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $lower_case_table_names The server's lower_case_table_names.
 	 * @throws RuntimeException When the query fails.

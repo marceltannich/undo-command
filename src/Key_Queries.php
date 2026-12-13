@@ -17,7 +17,7 @@ use RuntimeException;
  * back to the server as exact literals of their column; the statement's own
  * `WHERE` is appended after prepare(), in parentheses.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Key_Queries {
 
@@ -34,7 +34,7 @@ final class Key_Queries {
 	/**
 	 * The column alias of the estimated row size in a key page or size read of this table.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $details Table details.
 	 * @return string
@@ -46,7 +46,7 @@ final class Key_Queries {
 	/**
 	 * The column alias of the option name in a key page of the options table.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $details Table details.
 	 * @return string
@@ -58,7 +58,7 @@ final class Key_Queries {
 	/**
 	 * A table name quoted and qualified with a database, or only quoted when the database is ''.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $database_name The database, or '' for the connection's current one.
 	 * @param string $table_name    The table.
@@ -75,7 +75,7 @@ final class Key_Queries {
 	 * Both servers print a DOUBLE with the shortest text that reads back as
 	 * the same value; a FLOAT printed as such is rounded.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $details Table details from Table_Details::of().
 	 * @return string
@@ -97,7 +97,7 @@ final class Key_Queries {
 	 * The page continues after the last key of the previous one, written as
 	 * `a > x OR (a = x AND b > y)`, which both servers read as a range.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb       $database        The connection, for prepare().
 	 * @param string      $quoted_table    The table, quoted by Statement::quote_identifier().
@@ -130,7 +130,7 @@ final class Key_Queries {
 	/**
 	 * A query that selects rows by primary key, without the package marker.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb   $database        The connection, for prepare().
 	 * @param string  $quoted_table    The table, quoted, qualified when needed.
@@ -159,7 +159,7 @@ final class Key_Queries {
 	 *
 	 * The restore writes by key with it, with the same exact literals as the reads.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb   $database        The connection, for prepare().
 	 * @param array   $details         Table details from Table_Details::of().
@@ -180,7 +180,7 @@ final class Key_Queries {
 	 * indexes and logical keys. Every column must be of a kind a primary key
 	 * may have.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb    $database        The connection, for prepare().
 	 * @param array    $details         Table details from Table_Details::of().
@@ -212,7 +212,7 @@ final class Key_Queries {
 	 * A date with a zero year, month or day does not: in the SQL modes
 	 * WordPress sets, such a literal is invalid and matches no row.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $key_values Key values by column.
 	 * @param array $details    Table details.
@@ -230,7 +230,7 @@ final class Key_Queries {
 	/**
 	 * The primary key values of a row, keyed by column.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $row     A row with the key columns.
 	 * @param array $details Table details.
@@ -282,7 +282,7 @@ final class Key_Queries {
 	 * is not called and the doubling is taken back. Numbers checked by
 	 * key_literal() hold no `%`, and the restore's values are hex text.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb  $database The connection.
 	 * @param string $template The template.

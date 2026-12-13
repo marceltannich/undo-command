@@ -19,7 +19,7 @@ use Throwable;
  *
  * See docs/design.md "Before-images" and "Checking the result".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Row_Recorder {
 
@@ -120,7 +120,7 @@ final class Row_Recorder {
 	/**
 	 * Creates the row recorder of one command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb             $database     The database connection.
 	 * @param Package_Queries   $queries      Sends the package's queries.
@@ -151,7 +151,7 @@ final class Row_Recorder {
 	 * Called in the statement's own filter, after the session check and the
 	 * exclusions. Every problem becomes a reason; nothing stops the statement.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement An update, delete, insert or upsert without reasons.
 	 * @throws RuntimeException When a read or journal write fails, which stops recording.
@@ -289,7 +289,7 @@ final class Row_Recorder {
 	 *
 	 * Called at the first filter call after the statement and in the closer.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function read_counts() {
 		if ( null === $this->pending_check || null !== $this->pending_check['counts'] ) {
@@ -306,7 +306,7 @@ final class Row_Recorder {
 	/**
 	 * Forgets the result check: the statement did not run as the filter saw it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function forget_pending_check() {
 		$this->pending_check = null;
@@ -315,7 +315,7 @@ final class Row_Recorder {
 	/**
 	 * Compares the counts of the recorded statement with its before-image.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function settle() {
 		$check               = $this->pending_check;
@@ -357,7 +357,7 @@ final class Row_Recorder {
 	/**
 	 * Runs a delete's check that every row it read is gone, when package queries may run and no transaction may be open.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When the read fails, which stops recording.
 	 */
@@ -378,7 +378,7 @@ final class Row_Recorder {
 	/**
 	 * Notes that wpdb::set_sql_mode() ran: counts read after it belong to its statement.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function note_sql_mode_set() {
 		++$this->sql_mode_changes;
@@ -387,7 +387,7 @@ final class Row_Recorder {
 	/**
 	 * Keeps the last value this process wrote to the `cron` option.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param mixed $value The value as the option API received it.
 	 */
@@ -404,7 +404,7 @@ final class Row_Recorder {
 	 * operation they were written with and no hash. A failure becomes
 	 * `recording_error`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id The entry.
 	 */

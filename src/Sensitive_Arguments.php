@@ -21,14 +21,14 @@ use WP_CLI\SynopsisParser;
  * same command before WordPress loaded, so on WP-CLI 3 nothing is loaded
  * that was not loaded already.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Sensitive_Arguments {
 
 	/**
 	 * The sensitive arguments of the command that $arguments run.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $arguments The runner's positional arguments, command words first.
 	 * @return array See from_documentation(); empty when the command cannot be found.
@@ -66,7 +66,7 @@ final class Sensitive_Arguments {
 	/**
 	 * The sensitive arguments a synopsis and its documentation declare.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $synopsis           The command's synopsis, such as `<user> [--user_pass=<pass>]`.
 	 * @param string $doc_comment        The command's documentation as a doc comment, with the YAML

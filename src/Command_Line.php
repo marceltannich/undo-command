@@ -14,14 +14,14 @@ namespace Tannich\Undo_Command;
  * of masking too much: a masked harmless value loses information, an unmasked
  * secret leaks.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Command_Line {
 
 	/**
 	 * What a masked value is replaced with, whatever its length.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const MASK = '***';
 
@@ -51,7 +51,7 @@ final class Command_Line {
 	 * Global parameters such as --path or --user are not part of $assoc_args
 	 * and are not stored.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array      $arguments     Positional arguments, command words included (`option`, `update`, ...).
 	 * @param array      $assoc_args    Associative arguments: true for a flag, false for `--no-` flags,
@@ -111,7 +111,7 @@ final class Command_Line {
 	/**
 	 * Text as valid UTF-8: every byte that is not part of a valid sequence becomes U+FFFD.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $text Any bytes.
 	 * @return string
@@ -141,7 +141,7 @@ final class Command_Line {
 	/**
 	 * Valid UTF-8 text of at most $max_bytes bytes, cut at a character boundary and marked when cut.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $text      Valid UTF-8.
 	 * @param int    $max_bytes The limit, at least the length of the mark.

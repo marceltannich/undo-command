@@ -15,14 +15,14 @@ use RuntimeException;
  *
  * See docs/design.md "Before-images".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Before_Image {
 
 	/**
 	 * Rows per key page, per after-image estimate and per check by key.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const READ_BATCH_ROWS = 500;
 
@@ -31,21 +31,21 @@ final class Before_Image {
 	 * their escaped copies in prepare(), the statement text, the text with the
 	 * package marker, and the client's buffer.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const WRITE_COPIES = 5;
 
 	/**
 	 * Rows per journal write.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const JOURNAL_BATCH_ROWS = 500;
 
 	/**
 	 * Compressed bytes per journal write, so that one write stays below MariaDB's default max_allowed_packet.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const JOURNAL_BATCH_BYTES = 4194304;
 
@@ -53,7 +53,7 @@ final class Before_Image {
 	 * Bytes a package read leaves free below max_allowed_packet: the package
 	 * marker, a comment another `query` filter appends, and the packet header.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const READ_MARGIN_BYTES = 16384;
 
@@ -173,7 +173,7 @@ final class Before_Image {
 	/**
 	 * Creates the before-image reader of one command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb            $database The database connection.
 	 * @param Journal          $journal  The journal.
@@ -190,7 +190,7 @@ final class Before_Image {
 	/**
 	 * Takes the session values that decide how keys are sent and how large a journal write may be.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $results_character_set The session's character_set_results, '' when unset.
 	 * @param int    $max_allowed_packet    The session's max_allowed_packet in bytes, 0 when unknown.
@@ -205,7 +205,7 @@ final class Before_Image {
 	/**
 	 * Reads the before-image of one statement and keeps its new rows.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string|null $where              The statement's `WHERE`, or null.
 	 * @param string      $quoted_table       The statement's table, quoted.
@@ -332,7 +332,7 @@ final class Before_Image {
 	 * an insert of the same key end as `U` with the deleted row at close.
 	 * The memory guard runs after the row is kept.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array  $details Table details from Table_Details::of().
 	 * @param string $pk_json The row's pk_json, in canonical form.
@@ -361,7 +361,7 @@ final class Before_Image {
 	/**
 	 * Takes rows out of the list of rows in the journal, after they were deleted from it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int[] $seqs Sequence numbers.
 	 */
@@ -374,7 +374,7 @@ final class Before_Image {
 	/**
 	 * Whether rows wait in memory or are in the journal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -385,7 +385,7 @@ final class Before_Image {
 	/**
 	 * Whether rows wait in memory.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -396,7 +396,7 @@ final class Before_Image {
 	/**
 	 * Whether the held rows fill at least one journal batch: 500 rows, 4 MB or max_allowed_packet.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -417,7 +417,7 @@ final class Before_Image {
 	 * LAST_INSERT_ID() back ends the writes: the journal reports it, and
 	 * a later batch would hide the report.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int  $entry_id  The entry.
 	 * @param bool $write_all Whether to write every held row, also a batch that is not full.
@@ -472,7 +472,7 @@ final class Before_Image {
 	/**
 	 * Drops the rows that wait in memory: their writes were rolled back, or a limit stopped recording.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int How many rows were dropped.
 	 */
@@ -487,7 +487,7 @@ final class Before_Image {
 	/**
 	 * The number of rows in the journal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int
 	 */
@@ -498,7 +498,7 @@ final class Before_Image {
 	/**
 	 * The details of every table that has rows in the journal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return array[] Table details from Table_Details::of(), keyed by normalised name.
 	 */
@@ -513,7 +513,7 @@ final class Before_Image {
 	/**
 	 * The rows in the journal: sequence number => normalised table name, pk_json and the operation it was written with.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return array[]
 	 */
@@ -524,7 +524,7 @@ final class Before_Image {
 	/**
 	 * Whether a recorded DELETE of the command found a row, also as already touched.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $table_key The normalised table name.
 	 * @param string $pk_json   The row's pk_json.
@@ -537,7 +537,7 @@ final class Before_Image {
 	/**
 	 * The compressed bytes of the rows in the journal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int
 	 */
@@ -549,7 +549,7 @@ final class Before_Image {
 	/**
 	 * How many of the given rows still exist, by pk_json, one query per 500 rows.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string   $database_name The entry's database.
 	 * @param array    $details       Table details from Table_Details::of().
@@ -569,7 +569,7 @@ final class Before_Image {
 	/**
 	 * Reads rows by primary key, in as many queries as max_allowed_packet needs.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string  $quoted_table    The table, quoted, qualified when needed.
 	 * @param array   $details         Table details from Table_Details::of().
@@ -597,7 +597,7 @@ final class Before_Image {
 	/**
 	 * Whether a package read, with its marker, stays within max_allowed_packet less READ_MARGIN_BYTES.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query The query, without the package marker.
 	 * @return bool
@@ -730,7 +730,7 @@ final class Before_Image {
 	/**
 	 * The bytes of a fetched row's values, as PHP holds them.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $row The row.
 	 * @return int

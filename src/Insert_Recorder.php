@@ -15,7 +15,7 @@ use RuntimeException;
  *
  * See docs/design.md "Inserts" and "Upserts".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Insert_Recorder {
 
@@ -34,7 +34,7 @@ final class Insert_Recorder {
 	/**
 	 * Creates the insert recorder of one command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb        $database The database connection.
 	 * @param Session      $session  The session tracking.
@@ -51,7 +51,7 @@ final class Insert_Recorder {
 	/**
 	 * Prepares the record of an insert or upsert without reasons, in its own filter.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement An insert or upsert that passed the checks of every row write.
 	 * @param array     $details   Table details from Table_Details::of().
@@ -119,7 +119,7 @@ final class Insert_Recorder {
 	 * row's key is taken from the values or from the insert id the
 	 * connection reported.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array  $check  What record() returned, with `details`, `class` and the statement's `counts`.
 	 * @param string $label  Class and table, for debug output.

@@ -13,7 +13,7 @@ namespace Tannich\Undo_Command;
  * A wrong exclusion is a silent gap, so only the shapes of docs/design.md
  * "Excluded writes" qualify, and any other spelling is recorded.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Excluded_Writes {
 
@@ -40,7 +40,7 @@ final class Excluded_Writes {
 	 * string literal that is an excluded name, and whose `SET` names neither
 	 * `option_name` nor `option_id`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement              The classified statement.
 	 * @param string    $options_table          The options table of the site.
@@ -94,7 +94,7 @@ final class Excluded_Writes {
 	/**
 	 * Whether an options row with this name is left out of the entry, after the before-image read.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $option_name The option name as the server returned it.
 	 * @return bool

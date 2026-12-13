@@ -17,49 +17,49 @@ use RuntimeException;
  * that they exist) are Journal_Schema's. Only these two classes touch the
  * journal tables.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 class Journal {
 
 	/**
 	 * Status of an entry whose command is still running, or whose process ended without closing it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const STATUS_RECORDING = 'recording';
 
 	/**
 	 * The entries table without the prefix: one row per recorded command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ENTRIES_TABLE = 'undo_entries';
 
 	/**
 	 * The rows table without the prefix: the recorded rows of every entry.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ROWS_TABLE = 'undo_rows';
 
 	/**
 	 * Status of an entry in which something was not recorded.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const STATUS_PARTIAL = 'partial';
 
 	/**
 	 * Status of an entry in which everything was recorded.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const STATUS_READY = 'ready';
 
 	/**
 	 * Status of an entry that was undone.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const STATUS_UNDONE = 'undone';
 
@@ -70,7 +70,7 @@ class Journal {
 	 * A comment at the end, because wpdb reads the first word to decide
 	 * whether a query was an INSERT.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const QUERY_MARKER = ' /* undo-command */';
 
@@ -83,7 +83,7 @@ class Journal {
 	 * Room in a row INSERT for everything but its row tuples: the column
 	 * list, the qualified table name and the marker, with ample margin.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ROWS_STATEMENT_OVERHEAD_BYTES = 262144;
 
@@ -120,7 +120,7 @@ class Journal {
 	/**
 	 * Creates the journal for a database connection.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb $database The database connection.
 	 */
@@ -134,7 +134,7 @@ class Journal {
 	 * The recorder's `query` filter recognises its own queries by that text,
 	 * also when another filter appends to every query.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param callable|null $listener Receives the query text; null to stop.
 	 */
@@ -148,7 +148,7 @@ class Journal {
 	 * The recorder passes the entry's database, read at the first write, so
 	 * that journal writes never reach another database after `$wpdb->select()`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $database_name The database, or '' for the connection's current one.
 	 */
@@ -159,7 +159,7 @@ class Journal {
 	/**
 	 * The database every journal query is qualified with, or '' for the connection's current one.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -173,7 +173,7 @@ class Journal {
 	 * The entry row exists in that case; the command's next statement may
 	 * read the journal's id instead of its own.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -187,7 +187,7 @@ class Journal {
 	 * The base prefix, so that a later multisite release shares one journal
 	 * across the network.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -198,7 +198,7 @@ class Journal {
 	/**
 	 * Name of the table that holds the recorded rows of every entry.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -209,7 +209,7 @@ class Journal {
 	/**
 	 * Writes a new entry with status `recording`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $entry `blog_id`, `wp_user`, `system_user`, `command`, `started_at` (UTC,
 	 *                     `Y-m-d H:i:s`), `reasons` (list of reason names) and `excluded_count`.
@@ -249,7 +249,7 @@ class Journal {
 	 * The bytes one row adds to a row INSERT, every byte counted: the hex of
 	 * its table name, key and before-image, and the text around them.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $table_name  The table name.
 	 * @param string $pk_json     The row's pk_json.
@@ -268,7 +268,7 @@ class Journal {
 	 * ROWS_STATEMENT_OVERHEAD_BYTES. Text and data are sent as hex, so that
 	 * no byte can end a literal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int     $entry_id The entry.
 	 * @param array[] $rows     Each with `seq`, `table_name`, `pk_json`, `operation` and `before_data`
@@ -306,7 +306,7 @@ class Journal {
 	/**
 	 * Writes the final operation and after-hash of rows of an entry with one UPDATE.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int   $entry_id The entry.
 	 * @param array $results  Sequence number => operation (`U`, `D` or `I`) and after-hash (20 bytes, or null).
@@ -344,7 +344,7 @@ class Journal {
 	/**
 	 * Deletes rows of an entry by sequence number: rows the command inserted that are gone at close.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int   $entry_id The entry.
 	 * @param int[] $seqs     Sequence numbers, at least one.
@@ -364,7 +364,7 @@ class Journal {
 	/**
 	 * Ids of entries that started before a time, oldest first.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $cutoff UTC, `Y-m-d H:i:s`.
 	 * @param int    $limit  The most ids to return.
@@ -378,7 +378,7 @@ class Journal {
 	/**
 	 * Deletes entries by id that still started before a time.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int[]  $entry_ids Entry ids, at least one.
 	 * @param string $cutoff    UTC, `Y-m-d H:i:s`.
@@ -391,7 +391,7 @@ class Journal {
 	/**
 	 * Ids of rows of the given entries, in id order.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int[] $entry_ids Entry ids, at least one.
 	 * @param int   $limit     The most ids to return.
@@ -407,7 +407,7 @@ class Journal {
 	 *
 	 * One snapshot for both tables, and an entry commits before its rows: another process's row is never taken.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $limit The most ids to return.
 	 * @throws RuntimeException When the query fails; its code is the server's error number.
@@ -420,7 +420,7 @@ class Journal {
 	/**
 	 * Deletes rows by id.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int[] $row_ids Row ids, at least one.
 	 * @throws RuntimeException When the query fails; its code is the server's error number.
@@ -435,7 +435,7 @@ class Journal {
 	 * Only an entry that is still `ready` changes, so that two reverts of one
 	 * entry cannot both succeed. `undone_by` stays NULL: a revert is not recorded.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id The entry, locked by the caller.
 	 * @throws RuntimeException When the write fails or the entry was no longer `ready`.
@@ -450,7 +450,7 @@ class Journal {
 	/**
 	 * Stores the reasons of an entry that is still recording.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int      $entry_id The entry.
 	 * @param string[] $reasons  Reason names in first-seen order.
@@ -467,7 +467,7 @@ class Journal {
 	/**
 	 * Closes an entry: its end time, final status, reasons and excluded count.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int      $entry_id       The entry.
 	 * @param string   $finished_at    UTC, `Y-m-d H:i:s`.
@@ -509,7 +509,7 @@ class Journal {
 	/**
 	 * Deletes an entry row that never got anything to hold: created before an insert that then did not insert.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id The entry, still `recording`.
 	 * @throws RuntimeException When the write fails.
@@ -521,7 +521,7 @@ class Journal {
 	/**
 	 * The rows and compressed bytes of an entry that are in the journal, as this connection sees them.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id The entry.
 	 * @throws RuntimeException When the query fails.
@@ -546,7 +546,7 @@ class Journal {
 	/**
 	 * Whether an entry row exists, as this connection sees it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id The entry.
 	 * @throws RuntimeException When the query fails.
@@ -720,7 +720,7 @@ class Journal {
 	/**
 	 * Tells the listener about a journal query and returns it unchanged.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query The exact text about to be sent.
 	 * @return string
@@ -752,7 +752,7 @@ class Journal {
 	 * "no such table" or "no trigger". The error is cleared first, so that
 	 * only an error of this query counts.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb    $database  The connection.
 	 * @param callable $run_query Sends one query through wpdb and returns its result.
@@ -773,7 +773,7 @@ class Journal {
 	/**
 	 * A database error for a message, which wpdb sometimes leaves empty.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $database_error The error from wpdb.
 	 * @return string

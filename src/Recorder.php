@@ -23,70 +23,70 @@ use WP_CLI;
  * What each statement means for the entry is Statement_Router's; rows of
  * statements without reasons are recorded by Row_Recorder.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Recorder {
 
 	/**
 	 * Reason: the session's SQL mode does not allow reading statement text safely.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const REASON_SQL_MODE = 'sql_mode';
 
 	/**
 	 * Reason: the connection's character set does not allow reading statement text safely.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const REASON_CHARSET = 'charset';
 
 	/**
 	 * Reason: a journal write or the recorder itself failed.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const REASON_RECORDING_ERROR = 'recording_error';
 
 	/**
 	 * Reason: a `wp db` command that sends SQL past the recorder ran in the recorded process.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const REASON_BYPASS_COMMAND = 'bypass_command';
 
 	/**
 	 * Reason: a write went through another database connection than `$wpdb`'s, or to another database after `$wpdb->select()`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const REASON_OTHER_CONNECTION = 'other_connection';
 
 	/**
 	 * Reason: the database changed a different number of rows than the before-image read.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const REASON_ROWS_MISMATCH = 'rows_mismatch';
 
 	/**
 	 * Reason: the size limit or the memory guard stopped recording.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const REASON_SIZE_LIMIT = 'size_limit';
 
 	/**
 	 * Reason: another process wrote the `cron` option during the command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const REASON_CRON_CHANGED = 'cron_changed_during_command';
 
 	/**
 	 * The `wp db` commands that send SQL without the recorder seeing all of it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const BYPASS_COMMANDS = array( 'db query', 'db import', 'db reset', 'db drop', 'db clean', 'db cli' );
 
@@ -169,7 +169,7 @@ final class Recorder {
 	/**
 	 * Creates a recorder that has not started yet.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb                 $database The database connection.
 	 * @param Journal               $journal  The journal on the same connection.
@@ -219,7 +219,7 @@ final class Recorder {
 	 * error handler, so that it runs first after a fatal error. Until
 	 * recording starts it returns at once.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public static function register() {
 		register_shutdown_function( array( self::class, 'close_on_shutdown' ) );
@@ -229,7 +229,7 @@ final class Recorder {
 	/**
 	 * Starts recording for this process if the checks on every run pass. Hooked to `after_wp_load`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public static function start() {
 		if ( self::$start_attempted ) {
@@ -257,7 +257,7 @@ final class Recorder {
 	/**
 	 * Runs the checks on every run and, when they pass, starts a recorder and adds its filter.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb         $database      The database connection.
 	 * @param array         $arguments     The runner's positional arguments of the outer command.
@@ -304,7 +304,7 @@ final class Recorder {
 	 *
 	 * See Entry_Closer::on_shutdown().
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public static function close_on_shutdown() {
 		if ( null !== self::$process_recorder ) {
@@ -315,7 +315,7 @@ final class Recorder {
 	/**
 	 * Takes the start of recording: when it started, the command line and the system user.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * Asks a drop-in that sends reads to replicas (HyperDB, LudicrousDB) to
 	 * send them to the server that takes the writes, so that before-images
@@ -338,7 +338,7 @@ final class Recorder {
 	 * runs after it; a statement it changes is noticed when the next
 	 * statement arrives (see note_statement_changed_after_the_filter()).
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function attach() {
 		// What wpdb ran before recording started is not a statement a later filter changed.
@@ -358,7 +358,7 @@ final class Recorder {
 	 * The method wpdb::set_sql_mode() sends its SET with mysqli_query(),
 	 * past the `query` filter; this filter is the one trace it leaves.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param mixed $incompatible_modes The modes, returned unchanged.
 	 * @return mixed
@@ -378,7 +378,7 @@ final class Recorder {
 	 * Both actions pass the new value second: `add_option_cron` passes the
 	 * option name first, `update_option_cron` the old value.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param mixed $first_argument The option name or the old value, unused.
 	 * @param mixed $value          The value written.
@@ -395,7 +395,7 @@ final class Recorder {
 	 * Returns the query unchanged in every case. A read costs the prefix
 	 * check in Statement::parse() and a few checks on properties.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query The statement.
 	 * @return string The same statement.
@@ -462,7 +462,7 @@ final class Recorder {
 	 *
 	 * Prints nothing and never blocks the command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function mark_bypass_command() {
 		if ( $this->entry->is_closed() || $this->entry->is_not_recorded() || $this->entry->is_stopped() ) {
@@ -486,7 +486,7 @@ final class Recorder {
 	/**
 	 * Closes the entry and prints the "Recorded as" line. Never throws, never calls exit.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function close() {
 		$this->closer->close();
@@ -498,7 +498,7 @@ final class Recorder {
 	 * Called by the closer's second turn; public for tests of the two-step
 	 * close. See Entry_Closer::close_at_normal_end().
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function close_at_normal_end() {
 		$this->closer->close_at_normal_end();
@@ -509,7 +509,7 @@ final class Recorder {
 	 *
 	 * See Entry_Closer::close_again().
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function close_again() {
 		$this->closer->close_again();
@@ -518,7 +518,7 @@ final class Recorder {
 	/**
 	 * The reasons collected so far, in first-seen order.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[]
 	 */
@@ -529,7 +529,7 @@ final class Recorder {
 	/**
 	 * The number of excluded statements so far.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int
 	 */
@@ -540,7 +540,7 @@ final class Recorder {
 	/**
 	 * The entry's id, once its row exists.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int|null
 	 */

@@ -32,7 +32,7 @@ use InvalidArgumentException;
  * quotes as string delimiters (no ANSI_QUOTES), and a connection charset in
  * which the byte 0x5C is never part of a multibyte character.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Statement {
 
@@ -427,7 +427,7 @@ final class Statement {
 	/**
 	 * Classifies one SQL statement.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $sql The statement as the `query` filter receives it.
 	 * @return Statement
@@ -486,7 +486,7 @@ final class Statement {
 	/**
 	 * Returns the class of the statement.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string One of READ, UPDATE, DELETE, INSERT, UPSERT, SCHEMA, TRANSACTION, OTHER.
 	 */
@@ -497,7 +497,7 @@ final class Statement {
 	/**
 	 * Returns the table an update, delete, insert or upsert writes to.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string|null Unquoted name with the prefix as written, null for other classes.
 	 */
@@ -514,7 +514,7 @@ final class Statement {
 	 * A `WHERE` that could select other rows or have a side effect when it
 	 * runs again for the before-image makes the statement "other" instead.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string|null Null when the statement has no `WHERE`.
 	 */
@@ -525,7 +525,7 @@ final class Statement {
 	/**
 	 * Returns the distinct, unquoted target columns of an update's `SET` or an upsert's `ON DUPLICATE KEY UPDATE`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[]
 	 */
@@ -540,7 +540,7 @@ final class Statement {
 	 * colliding row already has; any other expression can move the row to
 	 * another key.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[] A subset of get_set_columns().
 	 */
@@ -554,7 +554,7 @@ final class Statement {
 	 * Autocommit outlives `COMMIT` and `ROLLBACK`, so a caller that follows
 	 * transactions keeps it apart from `START TRANSACTION`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -565,7 +565,7 @@ final class Statement {
 	/**
 	 * Returns the column list of an insert or upsert.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[]
 	 */
@@ -579,7 +579,7 @@ final class Statement {
 	 * Strings are unescaped. Numbers are returned as written, so that no
 	 * precision is lost. `NULL` is null.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return array<int, string|null>
 	 */
@@ -590,7 +590,7 @@ final class Statement {
 	/**
 	 * Returns how a transaction control statement affects an open transaction.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string|null TRANSACTION_OPEN, TRANSACTION_CLOSE, or null when it does neither.
 	 */
@@ -601,7 +601,7 @@ final class Statement {
 	/**
 	 * Returns the reasons this statement makes an entry partial.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[] Empty when the statement can be recorded row by row or is a read.
 	 */
@@ -617,7 +617,7 @@ final class Statement {
 	 * utf8, utf8mb4 and latin1, not for GBK, SJIS, cp932 or Big5, in which
 	 * 0x60 can be the trailing byte of a character and end the quoting early.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $name Unquoted identifier.
 	 * @return string The name in backticks, inner backticks doubled.
@@ -642,7 +642,7 @@ final class Statement {
 	 *
 	 * A `%` in a name would read as a placeholder, so it is doubled.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $name Unquoted identifier.
 	 * @return string

@@ -20,7 +20,7 @@ use WP_CLI\Utils;
 /**
  * Records what WP-CLI commands change in the database and undoes one command.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 class Undo_Command {
 
@@ -47,7 +47,7 @@ class Undo_Command {
 	/**
 	 * The option that turns recording on. Recording is on only when it holds exactly '1'.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ENABLED_OPTION = 'undo_command_enabled';
 
@@ -73,7 +73,7 @@ class Undo_Command {
 	 *     $ wp undo enable
 	 *     Success: Recording is on for this site.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function enable() {
 		global $wpdb;
@@ -151,7 +151,7 @@ class Undo_Command {
 	 *     $ wp undo disable --yes
 	 *     Success: Recording is off for this site. The journal was kept.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string[] $args       Positional arguments. The command takes none.
 	 * @param string[] $assoc_args Associative arguments: `yes`.
@@ -224,7 +224,7 @@ class Undo_Command {
 	 *     id,command,status
 	 *     17,"option update blogname Example",ready
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 * @subcommand list
 	 *
 	 * @param string[] $args       Positional arguments. The command takes none.
@@ -301,7 +301,7 @@ class Undo_Command {
 	 *
 	 *     $ wp undo show last --format=json
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string[] $args       Positional arguments: the entry's id or `last`.
 	 * @param string[] $assoc_args Associative arguments: `format`.
@@ -403,7 +403,7 @@ class Undo_Command {
 	 *       wp_options: 1 to update back
 	 *     Success: Restored 1 row of entry 17.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string[] $args       Positional arguments: the entry's id.
 	 * @param string[] $assoc_args Associative arguments: `dry-run`, `yes`.
@@ -437,7 +437,7 @@ class Undo_Command {
 	 *
 	 *     $ wp undo last --dry-run
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string[] $args       Positional arguments. The command takes none.
 	 * @param string[] $assoc_args Associative arguments: `dry-run`, `yes`.
@@ -552,7 +552,7 @@ class Undo_Command {
 	 * named when it is recognised. No WP-CLI helper is used, so the result is
 	 * the same on WP-CLI 2 and 3.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database           The $wpdb object.
 	 * @param bool   $is_multisite       Whether the site is a multisite network.
@@ -592,7 +592,7 @@ class Undo_Command {
 	 * `wp undo enable` refuses with it, and the recorder warns with it on
 	 * every command when the option was set by hand.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database The $wpdb object.
 	 * @return string The error message, or '' when wp undo can work.

@@ -15,7 +15,7 @@ use RuntimeException;
  *
  * See docs/design.md "Restore".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Restore_Plan {
 
@@ -131,7 +131,7 @@ final class Restore_Plan {
 	/**
 	 * Creates the checks for one undo.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb           $database The database connection.
 	 * @param Package_Queries $queries  Sends the package's queries.
@@ -154,7 +154,7 @@ final class Restore_Plan {
 	/**
 	 * Checks a batch of journal rows and counts them.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array[] $rows Journal rows from Journal_Reader::each_batch().
 	 * @throws RuntimeException With a message that names the table, when a row or its table refuses the undo.
@@ -177,7 +177,7 @@ final class Restore_Plan {
 	/**
 	 * Ends the check phase: from now on table() refuses a table the checks did not see.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function seal() {
 		$this->sealed = true;
@@ -189,7 +189,7 @@ final class Restore_Plan {
 	 * The batch is read from the journal again, so it is checked again: a
 	 * row that differs from the one the checks saw must not be written.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array[] $rows Journal rows from Journal_Reader::each_batch().
 	 * @throws RuntimeException With a message that names the table, when a row or its table refuses the undo.
@@ -201,7 +201,7 @@ final class Restore_Plan {
 	/**
 	 * Refuses when the rows checked again are not as many as the rows checked before.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When they differ.
 	 */
@@ -264,7 +264,7 @@ final class Restore_Plan {
 	/**
 	 * The details of a table the entry touches, read and checked once.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $table_name The table name as the journal holds it.
 	 * @throws RuntimeException With a message that names the table, when it refuses the undo.
@@ -308,7 +308,7 @@ final class Restore_Plan {
 	 * Runs inside the transaction after the locking reads, which hold the
 	 * tables against schema changes until the transaction ends.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException With a message that names the table that changed.
 	 */
@@ -325,7 +325,7 @@ final class Restore_Plan {
 	/**
 	 * The table, quoted and qualified with the entry's database.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $details Table details.
 	 * @return string
@@ -337,7 +337,7 @@ final class Restore_Plan {
 	/**
 	 * Rows to restore per table name: `U`, `D` and `I` counts.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return array[]
 	 */
@@ -348,7 +348,7 @@ final class Restore_Plan {
 	/**
 	 * How many rows were checked.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int
 	 */
@@ -359,7 +359,7 @@ final class Restore_Plan {
 	/**
 	 * Whether a table the entry touches has a TIMESTAMP column, which is read and written in UTC.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */

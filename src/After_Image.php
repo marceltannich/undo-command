@@ -15,7 +15,7 @@ use RuntimeException;
  * See docs/design.md "After-images". The rows come from Before_Image, the
  * reads are bounded as the before-image reads are.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class After_Image {
 
@@ -42,7 +42,7 @@ final class After_Image {
 	/**
 	 * Creates the after-image reader of one command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Journal          $journal       The journal.
 	 * @param Package_Queries  $queries       Sends the package's queries.
@@ -70,7 +70,7 @@ final class After_Image {
 	 * stops the reads, the rows not read keep the operation they were
 	 * written with and no hash.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int    $entry_id              The entry.
 	 * @param string $database_name         The entry's database.

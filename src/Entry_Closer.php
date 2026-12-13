@@ -19,7 +19,7 @@ use Throwable;
  * write, COMMIT) waits for one more shutdown function. Nothing here throws
  * and nothing calls exit.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Entry_Closer {
 
@@ -104,7 +104,7 @@ final class Entry_Closer {
 	/**
 	 * Creates the closer of one entry.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb             $database     The database connection.
 	 * @param Entry             $entry        The entry.
@@ -132,7 +132,7 @@ final class Entry_Closer {
 	 * so the entry is closed now. Otherwise the closer registers itself
 	 * again, which puts it after WordPress's `shutdown` action.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array|null $last_error What error_get_last() returned.
 	 */
@@ -148,7 +148,7 @@ final class Entry_Closer {
 	/**
 	 * The closer's second turn, at the end of the shutdown queue. Registered as a shutdown function.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function close_at_end_of_queue() {
 		$this->close_with_memory_margin( true );
@@ -157,7 +157,7 @@ final class Entry_Closer {
 	/**
 	 * Closes the entry and prints the "Recorded as" line. Never throws, never calls exit.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function close() {
 		if ( $this->entry->is_closed() ) {
@@ -180,7 +180,7 @@ final class Entry_Closer {
 	 * for one more shutdown function at the end of the queue (close_again()).
 	 * Without a transaction the entry is closed now.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function close_at_normal_end() {
 		if ( $this->entry->is_closed() ) {
@@ -216,7 +216,7 @@ final class Entry_Closer {
 	 * transaction still open would be rolled back when the connection
 	 * closes, so this closer rolls it back, writes and commits.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function close_again() {
 		if ( $this->finished ) {
@@ -236,7 +236,7 @@ final class Entry_Closer {
 	 *
 	 * A late write that arrives after the final closing write ran asks again.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function register_final_close() {
 		if ( $this->final_close_registered && ! $this->finished ) {
@@ -260,7 +260,7 @@ final class Entry_Closer {
 	 * may be open and autocommit is on, old entries are pruned, once per
 	 * process.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function write_closed_entry() {
 		if ( $this->entry->is_not_recorded() ) {
@@ -366,7 +366,7 @@ final class Entry_Closer {
 	 * Without the reset, WP-CLI 2.12 changed the exit code after memory
 	 * exhaustion from 255 to 1.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param bool $normal_end Whether the command ended without a fatal error, so that shutdown functions
 	 *                         registered later may still commit its transaction.

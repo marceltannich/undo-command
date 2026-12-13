@@ -14,7 +14,7 @@ namespace Tannich\Undo_Command;
  * next filter call or in the closer, once it has run (see docs/design.md
  * "Checking the result").
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Pending_Statement {
 
@@ -59,7 +59,7 @@ final class Pending_Statement {
 	/**
 	 * Notes a statement the filter looked at; it runs after the filter returns.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement         The statement.
 	 * @param string    $query             Its text.
@@ -79,7 +79,7 @@ final class Pending_Statement {
 	/**
 	 * Whether a statement waits to be settled.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -96,7 +96,7 @@ final class Pending_Statement {
 	 * that the statement ran and the command called wpdb::flush(), and its
 	 * counts are still the connection's.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $last_query    What wpdb's `last_query` holds now.
 	 * @param string $incoming_read The read the filter looks at now.
@@ -126,7 +126,7 @@ final class Pending_Statement {
 	/**
 	 * Whether wpdb refused to send the statement after it checked its text: it never ran.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $last_query       What wpdb's `last_query` holds now.
 	 * @param bool   $wpdb_refused_last Whether wpdb's `last_error` is its refusal of `last_query`, see
@@ -140,7 +140,7 @@ final class Pending_Statement {
 	/**
 	 * Ends the wait and hands over the statement whose effect is still to be applied.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return array|null The statement and whether it could open a transaction unseen, or null.
 	 */
@@ -157,7 +157,7 @@ final class Pending_Statement {
 	/**
 	 * Forgets the statement: it did not run as the filter saw it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function forget() {
 		$this->pending   = false;

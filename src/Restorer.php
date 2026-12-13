@@ -15,28 +15,28 @@ use Throwable;
  *
  * See docs/design.md "Undoing".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Restorer {
 
 	/**
 	 * Exit code: an error, a refusal, or the restore did not verify. Nothing was changed.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const EXIT_ERROR = 1;
 
 	/**
 	 * Exit code: not restored because of conflicts or a later entry.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const EXIT_CONFLICT = 2;
 
 	/**
 	 * Exit code: not restored because the entry is partial or still `recording`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const EXIT_NOT_RESTORABLE = 3;
 
@@ -80,7 +80,7 @@ final class Restorer {
 	/**
 	 * Creates the restorer for a connection.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb                 $database The database connection.
 	 * @param callable              $output   Receives `log`, `warning`, `error` or `success`, and the message.
@@ -100,7 +100,7 @@ final class Restorer {
 	/**
 	 * Undoes one entry, or the most recent one, and says what happened.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int|null $entry_id The entry, or null for the most recent entry of the site, whatever its status.
 	 * @param bool     $dry_run  Whether to stop after the checks and write nothing.

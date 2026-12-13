@@ -18,7 +18,7 @@ namespace Tannich\Undo_Command;
  * sent it (`last_query` holds it) or another wpdb object did (`last_query`
  * still holds the statement before it).
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Sent_Statements {
 
@@ -53,7 +53,7 @@ final class Sent_Statements {
 	/**
 	 * Starts from what wpdb sent before recording started, which no later filter changed.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param mixed $last_query wpdb's `last_query` now.
 	 */
@@ -64,7 +64,7 @@ final class Sent_Statements {
 	/**
 	 * Notes a read the filter let through.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query The read.
 	 */
@@ -75,7 +75,7 @@ final class Sent_Statements {
 	/**
 	 * Notes a statement of `$wpdb` that is not a read, as the filter saw it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string    $query     The statement.
 	 * @param Statement $statement Its classified form.
@@ -89,7 +89,7 @@ final class Sent_Statements {
 	/**
 	 * Notes that the last statement was excluded, so that the exclusion can be taken back.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function note_excluded() {
 		$this->last_seen_excluded = true;
@@ -103,7 +103,7 @@ final class Sent_Statements {
 	 * `VALUES()`, insert columns or values, reasons or transaction effect.
 	 * An appended comment is no change.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param mixed $last_query wpdb's `last_query` now.
 	 * @return array|null Null when nothing changed; otherwise `statement` (what ran, classified) and
@@ -144,7 +144,7 @@ final class Sent_Statements {
 	/**
 	 * Whether two statements classify the same way.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $first  A statement.
 	 * @param Statement $second Another statement.

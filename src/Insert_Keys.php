@@ -18,7 +18,7 @@ namespace Tannich\Undo_Command;
  * SQL LAST_INSERT_ID() nor wpdb's `insert_id` is used: a generated value
  * comes from mysqli_insert_id(), read when the statement is settled.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Insert_Keys {
 
@@ -51,7 +51,7 @@ final class Insert_Keys {
 	 * without strict mode, where the server rounds `4.0`, reads `1e3` as
 	 * 1000, strips the zeros of `007` and clamps a value out of range.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string|null $value  The value as Statement::get_values() returns it.
 	 * @param array       $column The column's details.
@@ -82,7 +82,7 @@ final class Insert_Keys {
 	 * AUTO_INCREMENT column, left out, `NULL`, or zero while `sql_mode` lacks
 	 * NO_AUTO_VALUE_ON_ZERO: then the server generates it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array    $details  Table details from Table_Details::of().
 	 * @param string[] $columns  The statement's column list.
@@ -125,7 +125,7 @@ final class Insert_Keys {
 	/**
 	 * The key values of the inserted row, once the generated value is known.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array  $details   Table details.
 	 * @param array  $insert_key What insert_key() returned.
@@ -160,7 +160,7 @@ final class Insert_Keys {
 	 * column. Anything else, a unique key with a column missing from the
 	 * list, and a key on a column prefix, refuses the statement.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb    $database       The connection, for prepare().
 	 * @param array    $details        Table details.

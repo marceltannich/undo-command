@@ -18,7 +18,7 @@ use RuntimeException;
  * during the current run, so that the filter can tell them from statements
  * another filter sends in the middle of one.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Package_Queries {
 
@@ -63,7 +63,7 @@ final class Package_Queries {
 	/**
 	 * Creates the runner for a connection and learns the texts the journal sends.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb   $database The database connection.
 	 * @param Journal $journal  The journal on the same connection.
@@ -81,7 +81,7 @@ final class Package_Queries {
 	/**
 	 * Sets who receives the reasons of statements another filter sent during a run.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param callable $listener Receives a list of reason names.
 	 */
@@ -92,7 +92,7 @@ final class Package_Queries {
 	/**
 	 * Whether a package query is running now.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -103,7 +103,7 @@ final class Package_Queries {
 	/**
 	 * Keeps reasons of a statement that reached the filter during a run, until the run ends.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string[] $reasons Reason names.
 	 */
@@ -121,7 +121,7 @@ final class Package_Queries {
 	 * for wpdb's query count and, with SAVEQUERIES, its query log, so that
 	 * the command and a profiler count only the command's queries.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param callable $package_queries Sends the queries and returns a result.
 	 * @return mixed The result.
@@ -164,7 +164,7 @@ final class Package_Queries {
 	/**
 	 * Sends one fixed statement without values, such as ROLLBACK or COMMIT.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $statement The statement.
 	 * @throws RuntimeException When the statement fails.
@@ -187,7 +187,7 @@ final class Package_Queries {
 	 * The error message is left out: a failed read can quote the statement's
 	 * `WHERE`, which can hold values.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query The query, without the package marker.
 	 * @throws RuntimeException When the read failed.
@@ -210,7 +210,7 @@ final class Package_Queries {
 	/**
 	 * Notes the exact text of a package query before it is sent and returns it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query The query.
 	 * @return string
@@ -279,7 +279,7 @@ final class Package_Queries {
 	 * with something appended, as a tracing filter does. A query that only
 	 * contains the text, such as a logger's INSERT of it, is not.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query The query that reached the filter.
 	 * @return bool

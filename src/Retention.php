@@ -14,49 +14,49 @@ use RuntimeException;
  *
  * See docs/design.md "Retention and limits". The policy is here; Journal runs the queries. Tests lower the caps through the constructor.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Retention {
 
 	/**
 	 * Entries are kept for this many days.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const DAYS = 30;
 
 	/**
 	 * Entry ids read per query.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ENTRIES_PER_READ = 100;
 
 	/**
 	 * Row ids read per query.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ROWS_PER_READ = 1000;
 
 	/**
 	 * Entries one close deletes at most.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ENTRIES_PER_CLOSE = 1000;
 
 	/**
 	 * Rows one close deletes at most.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ROWS_PER_CLOSE = 50000;
 
 	/**
 	 * Warning when a prune failed, printed once per command; the number is the error of the package's own query.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const FAILURE_WARNING = 'wp undo could not delete entries older than 30 days (MySQL error %d).';
 
@@ -77,7 +77,7 @@ final class Retention {
 	/**
 	 * Creates the policy. Only tests pass arguments.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entries_per_close Entries one close deletes at most.
 	 * @param int $rows_per_close    Rows one close deletes at most.
@@ -90,7 +90,7 @@ final class Retention {
 	/**
 	 * The `started_at` before which an entry is deleted: the given time in UTC less 30 days.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $now A Unix timestamp.
 	 * @return string `Y-m-d H:i:s`.
@@ -105,7 +105,7 @@ final class Retention {
 	 * Each query runs on its own under autocommit; the caller makes sure no
 	 * transaction may be open. A failure stops the prune for this close.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Journal $journal The journal, which runs the queries.
 	 * @param int     $now     The closing process's clock, a Unix timestamp.

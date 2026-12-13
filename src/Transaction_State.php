@@ -16,7 +16,7 @@ namespace Tannich\Undo_Command;
  * of them holds, a journal write would become part of the command's
  * transaction.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Transaction_State {
 
@@ -55,7 +55,7 @@ final class Transaction_State {
 	 * may_open_unseen() says it could open a transaction or turn autocommit
 	 * off without the recorder seeing it: when unsure it is open.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement       The statement.
 	 * @param bool      $may_open_unseen What may_open_unseen() said about its text.
@@ -92,7 +92,7 @@ final class Transaction_State {
 	 * autocommit off or an unknown state, so that rows held in memory can
 	 * be written while their journal writes still commit on their own.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement The statement, not run yet.
 	 * @param string    $query     Its text.
@@ -115,7 +115,7 @@ final class Transaction_State {
 	 * (for example behind a comment) counts as unknown. A statement behind a leading comment, CALL,
 	 * PREPARE, EXECUTE, LOCK TABLES and anything else could.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query The statement.
 	 * @return bool
@@ -164,7 +164,7 @@ final class Transaction_State {
 	/**
 	 * Takes the server's @@SESSION.autocommit, read with the session check.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param bool $autocommit_on Whether autocommit is on.
 	 */
@@ -175,7 +175,7 @@ final class Transaction_State {
 	/**
 	 * Marks the state as unknown until the closer's own ROLLBACK.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function mark_unknown() {
 		$this->unknown = true;
@@ -185,7 +185,7 @@ final class Transaction_State {
 	 * Takes the package's own ROLLBACK into account: no transaction is open
 	 * afterwards, but autocommit stays as it was.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function note_rollback() {
 		$this->explicitly_open = false;
@@ -198,7 +198,7 @@ final class Transaction_State {
 	 * It stays for the rest of the command; only the closer's own ROLLBACK
 	 * clears it (note_rollback()), because no transaction is open after it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -209,7 +209,7 @@ final class Transaction_State {
 	/**
 	 * Whether a transaction may be open, so that a journal write would become part of it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */

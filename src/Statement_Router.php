@@ -18,14 +18,14 @@ use RuntimeException;
  * arrives after the entry was closed. See docs/design.md "Checks on every
  * run", "Excluded writes" and "Close".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Statement_Router {
 
 	/**
 	 * Statement classes that write rows.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const ROW_WRITES = array( Statement::UPDATE, Statement::DELETE, Statement::INSERT, Statement::UPSERT );
 
@@ -73,7 +73,7 @@ final class Statement_Router {
 	/**
 	 * Creates the router of one command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb             $database     The database connection.
 	 * @param Journal           $journal      The journal.
@@ -104,7 +104,7 @@ final class Statement_Router {
 	 * `unsupported_statement`, so that an entry without its rows never looks
 	 * complete.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement A statement that is not a read.
 	 * @return string[]
@@ -125,7 +125,7 @@ final class Statement_Router {
 	 * a statement sent inside a package query: the rows have changed already,
 	 * so a row write without reasons of its own gets `unsupported_statement`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement A statement that is not a read.
 	 * @return string[]
@@ -142,7 +142,7 @@ final class Statement_Router {
 	/**
 	 * Whether this version records a statement row by row: a row write of a recorded class without reasons.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement The statement.
 	 * @return bool
@@ -154,7 +154,7 @@ final class Statement_Router {
 	/**
 	 * Decides what one statement of `$wpdb` that is not a read means for the entry.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement      The statement.
 	 * @param bool      $after_the_fact Whether it already ran, so that no before-image can be read.
@@ -226,7 +226,7 @@ final class Statement_Router {
 	/**
 	 * Handles a write sent through another wpdb object or none: the entry is partial, and `$wpdb`'s state stays.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement The statement, not a read.
 	 * @throws RuntimeException When a query of the checks fails.
@@ -258,7 +258,7 @@ final class Statement_Router {
 	 * command its transaction, so the write waits for one more shutdown
 	 * function at the end of the queue.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement The statement, before it runs.
 	 * @throws RuntimeException When a query of the checks fails.
@@ -291,7 +291,7 @@ final class Statement_Router {
 	/**
 	 * Runs the checks of the first write once: the session, then both journal tables.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When a query fails.
 	 * @return bool Whether this command is recorded.
@@ -316,7 +316,7 @@ final class Statement_Router {
 	/**
 	 * Names a statement for debug output by class and table, never by its text.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param Statement $statement The statement.
 	 * @return string

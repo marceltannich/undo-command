@@ -16,7 +16,7 @@ use Closure;
  * command's statements. Afterwards wpdb must look as the command's own
  * query left it.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Database_State {
 
@@ -33,7 +33,7 @@ final class Database_State {
 	 * the values already. A package query inside the filter turns it on, and
 	 * wpdb would then check and possibly strip the command's own statement.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database The wpdb object.
 	 * @return array
@@ -63,7 +63,7 @@ final class Database_State {
 	/**
 	 * Puts back what save() returned.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database The wpdb object.
 	 * @param array  $state    What save() returned.
@@ -95,7 +95,7 @@ final class Database_State {
 	 * `SHOW FULL COLUMNS` and refuse the statement. Called in the `query`
 	 * filter, before any package query, which would turn the check on again.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database The wpdb object.
 	 * @param string $query    The statement in the filter.
@@ -118,7 +118,7 @@ final class Database_State {
 	 * `SELECT CONVERT( CONVERT( '<text>' USING ...`. Only these exact texts
 	 * count, so that a read of the command never passes for one of them.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database The wpdb object.
 	 * @param string $query    The statement in the filter, whose text wpdb checks.
@@ -162,7 +162,7 @@ final class Database_State {
 	 * to its own fixed message, without sending anything; the next
 	 * statement's filter still sees both.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database The wpdb object.
 	 * @return bool
@@ -181,7 +181,7 @@ final class Database_State {
 	 * The recorder reads it when the next statement reaches the filter, by
 	 * which time wpdb has cleared its own copy.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param object $database The wpdb object.
 	 * @return int

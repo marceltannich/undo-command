@@ -14,7 +14,7 @@ use RuntimeException;
  *
  * See docs/design.md "Conflicts".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Reused_Keys {
 
@@ -84,7 +84,7 @@ final class Reused_Keys {
 	/**
 	 * Creates the check for one undo.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb           $database The database connection.
 	 * @param Package_Queries $queries  Sends the package's queries.
@@ -103,7 +103,7 @@ final class Reused_Keys {
 	/**
 	 * The keys a deleted row of a table is checked by, primary key first.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array  $details                Table details from Table_Details::of().
 	 * @param string $table_prefix           The site's table prefix.
@@ -149,7 +149,7 @@ final class Reused_Keys {
 	/**
 	 * The deleted rows of one table that a newer row took a key of.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string   $quoted_table  The table, quoted and qualified.
 	 * @param array    $details       Table details from Table_Details::of().

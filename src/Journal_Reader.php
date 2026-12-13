@@ -20,21 +20,21 @@ use RuntimeException;
  * names its own LIMIT and is qualified with the journal's database when one
  * is set. A failed read throws; it never reads as "no entry" or "no row".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Journal_Reader {
 
 	/**
 	 * Journal rows per page.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const PAGE_ROWS = 500;
 
 	/**
 	 * Compressed before-image bytes fetched at once; a larger row is fetched alone.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	const BATCH_BYTES = 4194304;
 
@@ -52,7 +52,7 @@ final class Journal_Reader {
 	/**
 	 * Creates the reader for a journal.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb   $database The database connection.
 	 * @param Journal $journal  The journal on the same connection.
@@ -65,7 +65,7 @@ final class Journal_Reader {
 	/**
 	 * The entries of a site, newest first, without their rows.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int      $blog_id The site.
 	 * @param int|null $limit   The most entries to return, or null for all of them.
@@ -79,7 +79,7 @@ final class Journal_Reader {
 	/**
 	 * One entry of a site, or null when the site has no entry with that id.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id The entry.
 	 * @param int $blog_id  The site.
@@ -94,7 +94,7 @@ final class Journal_Reader {
 	/**
 	 * The most recent entry of a site, whatever its status, or null when there is none.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $blog_id The site.
 	 * @throws RuntimeException When the read fails.
@@ -108,7 +108,7 @@ final class Journal_Reader {
 	/**
 	 * How many rows of an entry each table has, per operation.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id The entry.
 	 * @throws RuntimeException When the read fails.
@@ -125,7 +125,7 @@ final class Journal_Reader {
 	/**
 	 * The status of an entry, read with a lock that holds until the transaction ends.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id The entry.
 	 * @throws RuntimeException When the read fails.
@@ -144,7 +144,7 @@ final class Journal_Reader {
 	 * keys byte for byte. When no later entry is left to undo, the rows are
 	 * not compared at all.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id               The entry to undo.
 	 * @param int $lower_case_table_names The server's lower_case_table_names.
@@ -171,7 +171,7 @@ final class Journal_Reader {
 	 * `pk_json` leads, so the key serves the binary table name comparison and
 	 * the LOWER() one alike.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int $entry_id               The entry to undo.
 	 * @param int $lower_case_table_names The server's lower_case_table_names.
@@ -195,7 +195,7 @@ final class Journal_Reader {
 	 * one of these keys is the entry's own row, not newer data. Deleted rows
 	 * do not count: a row that exists under the key of a deleted row is newer.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int      $entry_id               The entry.
 	 * @param string   $table_name             The table name as the journal holds it.
@@ -239,7 +239,7 @@ final class Journal_Reader {
 	 * most 4 MB compressed, a larger one alone. Pages continue by `seq` and
 	 * `id`, so that no row is skipped or read twice.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param int      $entry_id     The entry.
 	 * @param callable $handle_batch Receives a list of rows, each with `id`, `seq` (int), `table_name`,

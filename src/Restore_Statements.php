@@ -14,7 +14,7 @@ use RuntimeException;
  *
  * See docs/design.md "Restore". Static, so that the exact SQL can be tested without a database.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Restore_Statements {
 
@@ -24,7 +24,7 @@ final class Restore_Statements {
 	 * Key columns are left out of the SET: the row is found by them, and a
 	 * table whose columns are all key columns needs no write.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb  $database        The connection, for prepare().
 	 * @param string $quoted_table    The table, quoted and qualified.
@@ -44,7 +44,7 @@ final class Restore_Statements {
 	/**
 	 * The length in bytes of what update() returns, without building it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb  $database        The connection, for prepare().
 	 * @param string $quoted_table    The table, quoted and qualified.
@@ -64,7 +64,7 @@ final class Restore_Statements {
 	/**
 	 * The INSERT that puts a recorded row back where the command deleted it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb  $database     The connection, for prepare().
 	 * @param string $quoted_table The table, quoted and qualified.
@@ -80,7 +80,7 @@ final class Restore_Statements {
 	/**
 	 * The length in bytes of what insert() returns, without building it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $quoted_table The table, quoted and qualified.
 	 * @param array  $details      Table details.
@@ -95,7 +95,7 @@ final class Restore_Statements {
 	/**
 	 * The DELETE that removes a row the command inserted, by its key.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb  $database        The connection, for prepare().
 	 * @param string $quoted_table    The table, quoted and qualified.
@@ -114,7 +114,7 @@ final class Restore_Statements {
 	 * A `BIT` value is read as its decimal number and written back as that
 	 * number: as text it would be stored as the bytes of its digits.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string|null $value  The stored value: bytes, or null for SQL NULL.
 	 * @param array       $column The column's details from Table_Details::of(), or an empty array when not known.

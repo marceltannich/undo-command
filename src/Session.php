@@ -14,7 +14,7 @@ use RuntimeException;
  *
  * See docs/design.md "Checks on every run".
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Session {
 
@@ -193,7 +193,7 @@ final class Session {
 	/**
 	 * Creates the session tracking for a connection.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb             $database     The database connection.
 	 * @param Journal           $journal      The journal on the same connection.
@@ -212,7 +212,7 @@ final class Session {
 	/**
 	 * The reasons a session gives every write: `sql_mode`, `charset`, both or none.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $sql_mode           @@SESSION.sql_mode.
 	 * @param string $client_charset     @@SESSION.character_set_client.
@@ -255,7 +255,7 @@ final class Session {
 	 * warnings the last statement left are taken from the connection without
 	 * a query.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $query                 The statement.
 	 * @param bool   $cannot_read_them      Whether the statement is an update, delete, insert or upsert without reasons.
@@ -274,7 +274,7 @@ final class Session {
 	/**
 	 * Notes that the filter returned.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function end_statement() {
 		if ( null !== $this->current_query ) {
@@ -399,7 +399,7 @@ final class Session {
 	 * tables, such as `SELECT 1`, and every package query replaces them. A
 	 * row write replaces them anyway when it runs.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -426,7 +426,7 @@ final class Session {
 	/**
 	 * Runs the checks of the first write once: the session, then both journal tables.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When a query fails; the checks run again at the next call then.
 	 * @return string[] The journal tables that are missing, at the call that ran the checks; empty otherwise.
@@ -450,7 +450,7 @@ final class Session {
 	/**
 	 * Whether the checks of the first write have run.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -461,7 +461,7 @@ final class Session {
 	/**
 	 * Reads the session variables that decide whether statement text can be trusted.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException With the session query's own error when it fails.
 	 */
@@ -508,7 +508,7 @@ final class Session {
 	/**
 	 * Marks the session as possibly changed.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function mark_stale() {
 		$this->stale = true;
@@ -517,7 +517,7 @@ final class Session {
 	/**
 	 * Whether the session may have changed since it was read.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -528,7 +528,7 @@ final class Session {
 	/**
 	 * Marks the session stale when wpdb::set_charset() or a reconnect changed the connection past the filter.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 */
 	public function notice_connection_change() {
 		if ( $this->connection_fingerprint !== $this->connection_fingerprint() ) {
@@ -539,7 +539,7 @@ final class Session {
 	/**
 	 * `sql_mode` and `charset` when the session does not allow reading statement text.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string[]
 	 */
@@ -550,7 +550,7 @@ final class Session {
 	/**
 	 * The server's lower_case_table_names, 0 until the session was read.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int
 	 */
@@ -561,7 +561,7 @@ final class Session {
 	/**
 	 * The entry's database: the one the connection used at the first session read, '' before it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -572,7 +572,7 @@ final class Session {
 	/**
 	 * The session character_set_results at the last read, lower case, empty when unset.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -583,7 +583,7 @@ final class Session {
 	/**
 	 * The session sql_mode at the last read, '' before it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -594,7 +594,7 @@ final class Session {
 	/**
 	 * The session character_set_client at the last read, lower case, '' before it.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return string
 	 */
@@ -605,7 +605,7 @@ final class Session {
 	/**
 	 * The session's max_allowed_packet in bytes, 0 until read.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return int
 	 */
@@ -616,7 +616,7 @@ final class Session {
 	/**
 	 * Whether the session's time zone is UTC, so that a TIMESTAMP prints as the instant an undo writes back in UTC.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */
@@ -635,7 +635,7 @@ final class Session {
 	 * the server started, so only `UTC` there says that SYSTEM never moves: a
 	 * server in London started in winter reports `GMT` and moves to BST.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $time_zone        @@SESSION.time_zone.
 	 * @param string $system_time_zone @@system_time_zone.
@@ -667,7 +667,7 @@ final class Session {
 	 * filter (wpdb::set_charset(), wpdb::select()) after the last write is
 	 * noticed.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @throws RuntimeException When the query fails.
 	 * @return array `character_set_results` (lower case, '' when unset), `database_name` and `time_zone_is_utc`.
@@ -700,7 +700,7 @@ final class Session {
 	 * Autocommit off counts as an open transaction, and every write of the
 	 * command may still be rolled back when the connection closes.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @return bool
 	 */

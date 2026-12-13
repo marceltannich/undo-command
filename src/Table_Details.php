@@ -21,7 +21,7 @@ use RuntimeException;
  * it (`lower_case_table_names`). The database user may not see every trigger
  * and foreign key; those are not detected.
  *
- * @since 1.0.0
+ * @since 0.1.0
  */
 final class Table_Details {
 
@@ -90,7 +90,7 @@ final class Table_Details {
 	/**
 	 * Creates the reader for a connection.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param \wpdb           $database The database connection.
 	 * @param Package_Queries $queries  Sends the package's queries.
@@ -103,7 +103,7 @@ final class Table_Details {
 	/**
 	 * A table name as the server compares it: as written with lower_case_table_names 0, lower case with 1 or 2.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $table_name             The table name.
 	 * @param int    $lower_case_table_names The server's lower_case_table_names.
@@ -119,7 +119,7 @@ final class Table_Details {
 	 * With lower_case_table_names 0 the server compares names exactly; with
 	 * 1 or 2 it ignores case.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string   $table_name             The name to look for.
 	 * @param string[] $candidate_names        Names of existing tables.
@@ -143,7 +143,7 @@ final class Table_Details {
 	/**
 	 * The details of a table, read once per command.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param string $table_name             The table name as the statement writes it.
 	 * @param string $database_name          The entry's database.
@@ -174,7 +174,7 @@ final class Table_Details {
 	 * `INSERT`, and an upsert both `INSERT` and `UPDATE`, because it may do
 	 * either. No foreign key action fires on `INSERT`.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array           $details What of() returned.
 	 * @param string|string[] $events  `UPDATE`, `DELETE`, `INSERT`, or a list of them.
@@ -208,7 +208,7 @@ final class Table_Details {
 	 * that does not compare as printed, or one the server changes by itself;
 	 * an invisible column, which `SELECT *` leaves out and WordPress never uses.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $details What of() returned.
 	 * @return string
@@ -237,7 +237,7 @@ final class Table_Details {
 	/**
 	 * Whether a table has a TIMESTAMP column, whose printed value depends on the session time zone.
 	 *
-	 * @since 1.0.0
+	 * @since 0.1.0
 	 *
 	 * @param array $details What of() returned.
 	 * @return bool
