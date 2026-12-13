@@ -9,7 +9,7 @@ namespace Tannich\Undo_Command;
 
 /**
  * Compares the structure that information_schema reports for a journal table
- * with the definition in Journal::COLUMNS and Journal::KEYS.
+ * with the definition in Journal_Schema::COLUMNS and Journal_Schema::KEYS.
  *
  * Pure functions without queries: Journal reads the rows and passes them in,
  * so that the comparison can be tested without a database.
@@ -32,7 +32,7 @@ final class Journal_Structure {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param string $journal_table   A key of Journal::COLUMNS and Journal::KEYS.
+	 * @param string $journal_table   A key of Journal_Schema::COLUMNS and Journal_Schema::KEYS.
 	 * @param array  $table_row       `table_type` and `engine` from information_schema.TABLES, and
 	 *                                `is_mariadb` (true when the server is MariaDB, which writes
 	 *                                column defaults differently).
@@ -53,12 +53,12 @@ final class Journal_Structure {
 			return sprintf( 'engine is %s, expected InnoDB', (string) $table_row['engine'] );
 		}
 
-		$column_difference = self::column_difference( Journal::COLUMNS[ $journal_table ], $column_rows, ! empty( $table_row['is_mariadb'] ) );
+		$column_difference = self::column_difference( Journal_Schema::COLUMNS[ $journal_table ], $column_rows, ! empty( $table_row['is_mariadb'] ) );
 		if ( '' !== $column_difference ) {
 			return $column_difference;
 		}
 
-		$key_difference = self::key_difference( Journal::KEYS[ $journal_table ], $index_rows );
+		$key_difference = self::key_difference( Journal_Schema::KEYS[ $journal_table ], $index_rows );
 		if ( '' !== $key_difference ) {
 			return $key_difference;
 		}
@@ -69,7 +69,7 @@ final class Journal_Structure {
 	/**
 	 * The first difference between the expected and the existing columns.
 	 *
-	 * @param array[] $expected_columns Columns from Journal::COLUMNS.
+	 * @param array[] $expected_columns Columns from Journal_Schema::COLUMNS.
 	 * @param array[] $column_rows      Rows from information_schema.COLUMNS, in ordinal order.
 	 * @param bool    $is_mariadb       Whether MariaDB reported the rows.
 	 * @return string
@@ -112,7 +112,7 @@ final class Journal_Structure {
 	 * The first difference of one column: type, nullability, default, EXTRA.
 	 *
 	 * @param string $column_name     The column name.
-	 * @param array  $expected_column The column from Journal::COLUMNS.
+	 * @param array  $expected_column The column from Journal_Schema::COLUMNS.
 	 * @param array  $existing_column The row from information_schema.COLUMNS.
 	 * @param bool   $is_mariadb      Whether MariaDB reported the row.
 	 * @return string
@@ -247,7 +247,7 @@ final class Journal_Structure {
 	/**
 	 * The first difference between the expected and the existing keys.
 	 *
-	 * @param array[] $expected_keys Keys from Journal::KEYS.
+	 * @param array[] $expected_keys Keys from Journal_Schema::KEYS.
 	 * @param array[] $index_rows    Rows from information_schema.STATISTICS.
 	 * @return string
 	 */

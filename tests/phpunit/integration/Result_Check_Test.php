@@ -297,11 +297,15 @@ final class Result_Check_Test extends Recording_Test_Case {
 		$recorder = $this->started_recorder();
 		$wpdb->query( "UPDATE {$table_name} SET v = 'SELECT FOUND_ROWS()' WHERE id = 1" );
 		$second = $this->second_connection();
-		$this->assertSame( '1', $second->query( 'SELECT COUNT(*) FROM ' . $journal->rows_table() )->fetch_row()[0], 'The journal row is written in the statement\'s own filter.' );
+		// The row is held for a later batch; the entry row is created in the statement's own filter, after its before-image.
+		$this->assertSame( '1', $second->query( 'SELECT COUNT(*) FROM ' . $journal->entries_table() )->fetch_row()[0], 'The package queries ran in the statement\'s own filter.' );
 		$second->close();
 		$recorder->close();
 
 		$this->assertSame( Journal::STATUS_READY, $this->only_entry()['status'] );
+		$rows = $this->journal_rows( $this->only_entry()['id'] );
+		$this->assertSame( array( '{"id":"1"}' ), array_column( $rows, 'pk_json' ) );
+		$this->assertSame( 'value 1', $rows[0]['before']['v'] );
 	}
 
 	public function test_journal_row_inserts_put_back_last_insert_id() {
@@ -317,7 +321,7 @@ final class Result_Check_Test extends Recording_Test_Case {
 
 		$this->assertSame( '7000', $last_insert_id );
 		$this->assertSame( 7000, $wpdb->insert_id );
-		$this->assertCount( 1, $this->journal_rows( $this->only_entry()['id'] ) );
+		$this->assertSame( array( 'I', 'U' ), array_column( $this->journal_rows( $this->only_entry()['id'] ), 'operation' ) );
 	}
 
 	// Statements looked at after they ran.

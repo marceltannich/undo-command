@@ -86,6 +86,24 @@ final class Transaction_State {
 	}
 
 	/**
+	 * Whether a transaction may be open once this statement has run, asked before it runs.
+	 *
+	 * True for the statements that apply() turns into an open transaction,
+	 * autocommit off or an unknown state, so that rows held in memory can
+	 * be written while their journal writes still commit on their own.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param Statement $statement The statement, not run yet.
+	 * @param string    $query     Its text.
+	 * @return bool
+	 */
+	public static function may_open( Statement $statement, string $query ): bool {
+		return Statement::TRANSACTION_OPEN === $statement->get_transaction()
+			|| ( Statement::OTHER === $statement->get_class() && self::may_open_unseen( $query ) );
+	}
+
+	/**
 	 * Whether a statement of class `other` could open a transaction or turn autocommit off unseen.
 	 *
 	 * It cannot when it starts with UPDATE, DELETE, INSERT, REPLACE, WITH,

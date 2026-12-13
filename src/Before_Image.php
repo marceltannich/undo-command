@@ -10,7 +10,8 @@ namespace Tannich\Undo_Command;
 use RuntimeException;
 
 /**
- * Reads, keeps and writes the before-images of single-table updates and deletes.
+ * Reads, keeps and writes the rows of the command: the before-images of
+ * single-table updates, deletes and upserts, and the rows inserts add.
  *
  * See docs/design.md "Before-images". A read has two steps, so that memory
  * stays bounded also for wide rows: key pages of 500 rows in primary key
@@ -20,7 +21,8 @@ use RuntimeException;
  * Every column is named, FLOAT and DOUBLE columns are read as exact doubles.
  * The memory guard runs before each fetch, before each row is encoded and
  * before each journal write, against what that step is predicted to need.
- * The first before-image of a row wins. Rows wait in memory, compressed,
+ * The first image of a row wins; an inserted row is kept with operation `I`
+ * and no before-image. Rows wait in memory, compressed,
  * until the journal may be written, and go to the journal in batches of at
  * most 500 rows or 4 MB, and never more than `max_allowed_packet` allows.
  *
@@ -179,7 +181,21 @@ final class Before_Image {
 	private $held = array();
 
 	/**
-	 * Rows in the journal: sequence number => normalised table name and pk_json.
+	 * Uncompressed before_data bytes of the held rows, for the 4 MB of a journal batch.
+	 *
+	 * @var int
+	 */
+	private $held_bytes = 0;
+
+	/**
+	 * Bytes the held rows take as tuples of a journal INSERT, for max_allowed_packet.
+	 *
+	 * @var int
+	 */
+	private $held_tuple_bytes = 0;
+
+	/**
+	 * Rows in the journal: sequence number => normalised table name, pk_json and the operation it was written with.
 	 *
 	 * @var array[]
 	 */
@@ -249,6 +265,8 @@ final class Before_Image {
 	 * @param string      $operation          `U` for an update, `D` for a delete, until the entry closes.
 	 * @param bool        $exclude_option_rows Whether rows of the options table with an excluded name are left out.
 	 * @param callable    $after_batch        Called after each group, so that the rows can be written at once.
+	 * @param int         $most_rows          The most rows the read may find, or 0 for any number; more
+	 *                                        refuse the statement before any row is fetched.
 	 * @throws RuntimeException When a read fails or a row cannot be encoded.
 	 * @return array `found` (rows the read found), `recorded`, `excluded`, `already_touched`, `keys`
 	 *               (pk_json of every row found, for the result check of a delete), `reasons`, `complete`
@@ -256,7 +274,7 @@ final class Before_Image {
 	 *               recording: `size`, `memory`, `row` for a row above the fetch budget, or `packet`
 	 *               for a row that does not fit into one journal write).
 	 */
-	public function read( $where, string $quoted_table, array $details, string $operation, bool $exclude_option_rows, callable $after_batch ): array {
+	public function read( $where, string $quoted_table, array $details, string $operation, bool $exclude_option_rows, callable $after_batch, int $most_rows = 0 ): array {
 		$this->tables[ $details['key'] ] = $details;
 		$result                          = array(
 			'found'           => 0,
@@ -281,7 +299,14 @@ final class Before_Image {
 				$result['complete']  = false;
 				return $result;
 			}
-			$page         = $this->queries->read_rows( $key_page_query );
+			$page = $this->queries->read_rows( $key_page_query );
+			if ( $most_rows > 0 && count( $page ) > $most_rows ) {
+				// The server could pick any of them; none is read.
+				$result['found']     = count( $page );
+				$result['reasons'][] = Statement::REASON_UNSUPPORTED_STATEMENT;
+				$result['complete']  = false;
+				return $result;
+			}
 			$current_page = array();
 			$group        = array();
 			$group_bytes  = 0;
@@ -353,6 +378,52 @@ final class Before_Image {
 	}
 
 	/**
+	 * Keeps the row an insert added, with operation `I` and no before-image, unless the command touched it before.
+	 *
+	 * A row the command touched before keeps its first image: a delete and
+	 * an insert of the same key end as `U` with the deleted row at close.
+	 * The memory guard runs after the row is kept.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param array  $details Table details from Table_Details::of().
+	 * @param string $pk_json The row's pk_json, in canonical form.
+	 * @return string '' or `memory` when the memory guard stops recording.
+	 */
+	public function keep_inserted( array $details, string $pk_json ): string {
+		$this->tables[ $details['key'] ] = $details;
+		$row_key                         = $details['key'] . "\0" . $pk_json;
+		if ( isset( $this->touched[ $row_key ] ) ) {
+			return '';
+		}
+		$this->touched[ $row_key ] = true;
+		$this->hold(
+			array(
+				'seq'         => ++$this->last_seq,
+				'table_name'  => $details['name'],
+				'table_key'   => $details['key'],
+				'pk_json'     => $pk_json,
+				'operation'   => 'I',
+				'before_data' => null,
+			)
+		);
+		return $this->limits->memory_is_close() ? 'memory' : '';
+	}
+
+	/**
+	 * Takes rows out of the list of rows in the journal, after they were deleted from it.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int[] $seqs Sequence numbers.
+	 */
+	public function forget_written( array $seqs ) {
+		foreach ( $seqs as $seq ) {
+			unset( $this->written[ $seq ] );
+		}
+	}
+
+	/**
 	 * Whether rows wait in memory or are in the journal.
 	 *
 	 * @since 1.0.0
@@ -375,7 +446,23 @@ final class Before_Image {
 	}
 
 	/**
+	 * Whether the held rows fill at least one journal batch: 500 rows, 4 MB or max_allowed_packet.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return bool
+	 */
+	public function has_full_batch(): bool {
+		return $this->fills_a_batch( count( $this->held ), $this->held_bytes, $this->held_tuple_bytes );
+	}
+
+	/**
 	 * Writes the rows that wait in memory, in batches of at most 500 rows or 4 MB within max_allowed_packet.
+	 *
+	 * Rows are held across statements, so that a command of many small
+	 * writes sends one journal INSERT per batch instead of one per statement.
+	 * Without $write_all only full batches are written; the rest stays held
+	 * for a later statement or the closer.
 	 *
 	 * The memory guard runs before each write, against the copies of the
 	 * batch that sending it takes. A write that could not set
@@ -384,21 +471,22 @@ final class Before_Image {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $entry_id The entry.
+	 * @param int  $entry_id  The entry.
+	 * @param bool $write_all Whether to write every held row, also a batch that is not full.
 	 * @throws RuntimeException When a journal write fails.
 	 * @return bool False when the memory guard stopped the writes; the rows not written stay held.
 	 */
-	public function write_held( int $entry_id ): bool {
+	public function write_held( int $entry_id, bool $write_all = true ): bool {
 		$held_count = count( $this->held );
 		$next       = 0;
 		try {
-			while ( $next < $held_count ) {
+			while ( $next < $held_count && ( $write_all || $this->fills_a_batch( $held_count - $next, $this->held_bytes, $this->held_tuple_bytes ) ) ) {
 				$batch       = array();
 				$batch_bytes = 0;
 				$tuple_bytes = 0;
 				for ( $index = $next; $index < $held_count; ++$index ) {
-					$row_bytes       = strlen( $this->held[ $index ]['before_data'] );
-					$row_tuple_bytes = Journal::row_tuple_bytes( $this->held[ $index ]['table_name'], $this->held[ $index ]['pk_json'], $this->held[ $index ]['before_data'] );
+					$row_bytes       = strlen( (string) $this->held[ $index ]['before_data'] );
+					$row_tuple_bytes = Journal::row_tuple_bytes( $this->held[ $index ]['table_name'], $this->held[ $index ]['pk_json'], (string) $this->held[ $index ]['before_data'] );
 					if ( array() !== $batch && ( count( $batch ) >= self::JOURNAL_BATCH_ROWS || $batch_bytes + $row_bytes > self::JOURNAL_BATCH_BYTES || $tuple_bytes + $row_tuple_bytes > $this->packet_room ) ) {
 						break;
 					}
@@ -416,10 +504,12 @@ final class Before_Image {
 					}
 				);
 				foreach ( $batch as $written_row ) {
-					$this->written[ $written_row['seq'] ] = array( $written_row['table_key'], $written_row['pk_json'] );
+					$this->written[ $written_row['seq'] ] = array( $written_row['table_key'], $written_row['pk_json'], $written_row['operation'] );
 				}
-				$this->written_bytes += $batch_bytes;
-				$next                += count( $batch );
+				$this->written_bytes    += $batch_bytes;
+				$this->held_bytes       -= $batch_bytes;
+				$this->held_tuple_bytes -= $tuple_bytes;
+				$next                   += count( $batch );
 				if ( '' !== $this->journal->insert_id_restore_error() ) {
 					break;
 				}
@@ -439,8 +529,10 @@ final class Before_Image {
 	 * @return int How many rows were dropped.
 	 */
 	public function drop_held(): int {
-		$dropped    = count( $this->held );
-		$this->held = array();
+		$dropped                = count( $this->held );
+		$this->held             = array();
+		$this->held_bytes       = 0;
+		$this->held_tuple_bytes = 0;
 		return $dropped;
 	}
 
@@ -471,7 +563,7 @@ final class Before_Image {
 	}
 
 	/**
-	 * The rows in the journal: sequence number => normalised table name and pk_json.
+	 * The rows in the journal: sequence number => normalised table name, pk_json and the operation it was written with.
 	 *
 	 * @since 1.0.0
 	 *
@@ -615,6 +707,29 @@ final class Before_Image {
 
 
 	/**
+	 * Holds one row for the journal and counts its bytes toward the next batch.
+	 *
+	 * @param array $row The row: seq, table_name, table_key, pk_json, operation and before_data.
+	 */
+	private function hold( array $row ) {
+		$this->held[]            = $row;
+		$this->held_bytes       += strlen( (string) $row['before_data'] );
+		$this->held_tuple_bytes += Journal::row_tuple_bytes( $row['table_name'], $row['pk_json'], (string) $row['before_data'] );
+	}
+
+	/**
+	 * Whether rows of these totals fill at least one journal batch.
+	 *
+	 * @param int $row_count   Rows.
+	 * @param int $bytes       Their before_data bytes.
+	 * @param int $tuple_bytes Their bytes as tuples of a journal INSERT.
+	 * @return bool
+	 */
+	private function fills_a_batch( int $row_count, int $bytes, int $tuple_bytes ): bool {
+		return $row_count >= self::JOURNAL_BATCH_ROWS || $bytes >= self::JOURNAL_BATCH_BYTES || $tuple_bytes >= $this->packet_room;
+	}
+
+	/**
 	 * Ends a read that a limit stopped: the rows read before the stop are within it and may be written.
 	 *
 	 * @param array    $result      The result of read().
@@ -651,13 +766,15 @@ final class Before_Image {
 		}
 		$this->counted_bytes                               += $row_bytes;
 		$this->touched[ $details['key'] . "\0" . $pk_json ] = true;
-		$this->held[]                                       = array(
-			'seq'         => ++$this->last_seq,
-			'table_name'  => $details['name'],
-			'table_key'   => $details['key'],
-			'pk_json'     => $pk_json,
-			'operation'   => $operation,
-			'before_data' => $before_data,
+		$this->hold(
+			array(
+				'seq'         => ++$this->last_seq,
+				'table_name'  => $details['name'],
+				'table_key'   => $details['key'],
+				'pk_json'     => $pk_json,
+				'operation'   => $operation,
+				'before_data' => $before_data,
+			)
 		);
 		++$result['recorded'];
 

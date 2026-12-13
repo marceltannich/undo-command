@@ -6,6 +6,7 @@ use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Recording_Limits;
 use Tannich\Undo_Command\Statement;
+use Tannich\Undo_Command\Statement_Router;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 require_once __DIR__ . '/stubs/fake-database.php';
@@ -136,11 +137,11 @@ final class Recorder_Rows_Test extends TestCase {
 		$this->assertSame( array( 'Recorded as undo entry 1.' ), $this->output_of_kind( 'log' ) );
 	}
 
-	public function test_inserts_and_upserts_keep_the_interim_reason_and_updates_and_deletes_do_not() {
-		$this->assertSame( array( 'unsupported_statement' ), Recorder::statement_reasons( Statement::parse( "INSERT INTO wp_items (id, v) VALUES (1, 'a')" ) ) );
-		$this->assertSame( array( 'unsupported_statement' ), Recorder::statement_reasons( Statement::parse( "INSERT INTO wp_items (id, v) VALUES (1, 'a') ON DUPLICATE KEY UPDATE v = VALUES(v)" ) ) );
-		$this->assertSame( array(), Recorder::statement_reasons( Statement::parse( "UPDATE wp_items SET v = 'a' WHERE id = 1" ) ) );
-		$this->assertSame( array(), Recorder::statement_reasons( Statement::parse( 'DELETE FROM wp_items WHERE id = 1' ) ) );
+	public function test_inserts_upserts_updates_and_deletes_without_reasons_of_their_own_get_none() {
+		$this->assertSame( array(), Statement_Router::statement_reasons( Statement::parse( "INSERT INTO wp_items (id, v) VALUES (1, 'a')" ) ) );
+		$this->assertSame( array(), Statement_Router::statement_reasons( Statement::parse( "INSERT INTO wp_items (id, v) VALUES (1, 'a') ON DUPLICATE KEY UPDATE v = VALUES(v)" ) ) );
+		$this->assertSame( array(), Statement_Router::statement_reasons( Statement::parse( "UPDATE wp_items SET v = 'a' WHERE id = 1" ) ) );
+		$this->assertSame( array(), Statement_Router::statement_reasons( Statement::parse( 'DELETE FROM wp_items WHERE id = 1' ) ) );
 	}
 
 	// The transaction invariant: every way into a state where rows are held adds a reason.

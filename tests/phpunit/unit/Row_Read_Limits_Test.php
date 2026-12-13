@@ -30,6 +30,16 @@ final class Row_Read_Limits_Test extends TestCase {
 		$this->output   = array();
 	}
 
+	/**
+	 * The fake database holds rows of 1 MB and the journal writes that carry
+	 * them; PHPUnit keeps every test object until the run ends.
+	 */
+	public function tear_down() {
+		$this->database = null;
+		$this->output   = null;
+		parent::tear_down();
+	}
+
 	private function recorder( $limits = null ) {
 		$recorder = new Recorder(
 			$this->database,

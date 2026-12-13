@@ -5,6 +5,7 @@ namespace Tannich\Undo_Command\Tests\Integration;
 use ReflectionProperty;
 use Tannich\Undo_Command\Command;
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Statement;
 use WP_CLI;
 use WP_CLI\ExitException;
@@ -115,7 +116,7 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 	private function fresh_definitions() {
 		global $wpdb;
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		$journal->install();
 		$definitions = array();
 		foreach ( array( $journal->entries_table(), $journal->rows_table() ) as $table_name ) {
@@ -135,7 +136,7 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 		$clone              = clone $this->original_wpdb;
 		$clone->base_prefix = $prefix;
 		$GLOBALS['wpdb']    = $clone; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored in tear_down().
-		$journal            = new Journal( $clone );
+		$journal            = new Journal_Schema( $clone );
 
 		$this->created_tables[] = $journal->entries_table();
 		$this->created_tables[] = $journal->rows_table();
@@ -294,7 +295,7 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 		global $wpdb;
 
 		$wpdb->query( 'SET SESSION default_storage_engine = MyISAM' );
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		$journal->install();
 		$wpdb->query( 'SET SESSION default_storage_engine = InnoDB' );
 
@@ -464,7 +465,7 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 	private function install_design_tables() {
 		global $wpdb;
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		$journal->install();
 		$this->assertSame( '', $journal->install_error() );
 		$this->assertSame( array(), $journal->missing_tables() );
@@ -510,7 +511,7 @@ final class Enable_Adversarial_Test extends WP_UnitTestCase {
 		foreach ( array( $journal->entries_table(), $journal->rows_table() ) as $table_name ) {
 			$wpdb->query( 'ALTER TABLE ' . $this->quoted( $table_name ) . ' CONVERT TO CHARACTER SET ' . $original_charset );
 		}
-		$check = new Journal( $wpdb );
+		$check = new Journal_Schema( $wpdb );
 		$check->install();
 		$this->assertSame( array(), $check->mismatch(), 'The journal on ' . $original_charset . ' was already refused.' );
 		foreach ( array( $journal->entries_table(), $journal->rows_table() ) as $table_name ) {

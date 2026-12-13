@@ -5,6 +5,7 @@ namespace Tannich\Undo_Command\Tests\Integration;
 use Tannich\Undo_Command\Command;
 use Tannich\Undo_Command\Command_Line;
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Statement;
 use WP_UnitTestCase;
@@ -40,7 +41,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		$wpdb->query( 'SET autocommit = 1' );
 
 		$this->session_before = $wpdb->get_row( 'SELECT @@SESSION.sql_mode AS sql_mode', ARRAY_A );
-		( new Journal( $wpdb ) )->install();
+		( new Journal_Schema( $wpdb ) )->install();
 		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", self::TEST_OPTION, 'before' ) );
 		$this->output = array();
 	}

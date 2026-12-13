@@ -100,4 +100,28 @@ final class Transaction_State_Test extends TestCase {
 	public function test_statements_of_class_other_count_by_their_effect( $sql, $expected ) {
 		$this->assertSame( $expected, Transaction_State::may_open_unseen( $sql ) );
 	}
+
+	public function test_may_open_says_before_a_statement_runs_whether_a_transaction_may_be_open_after_it() {
+		$statements = array(
+			'START TRANSACTION'                    => true,
+			'BEGIN'                                => true,
+			'SET autocommit = 0'                   => true,
+			'XA START \'x\''                       => true,
+			'CALL some_procedure()'                => true,
+			'LOCK TABLES wp_posts WRITE'           => true,
+			'/* note */ SET @a = 1'                => true,
+			'SET SESSION completion_type = 1'      => true,
+			'COMMIT'                               => false,
+			'ROLLBACK'                             => false,
+			'SET autocommit = 1'                   => false,
+			'SET @a = 1'                           => false,
+			'UPDATE wp_posts SET post_title = \'a\' WHERE ID = 1' => false,
+			'INSERT INTO wp_posts (ID) VALUES (5)' => false,
+			'SELECT 1'                             => false,
+		);
+		foreach ( $statements as $sql => $expected ) {
+			$this->assertSame( $expected, Transaction_State::may_open( Statement::parse( $sql ), $sql ), $sql );
+			$this->assertSame( self::after( array( $sql ) )->may_be_open(), Transaction_State::may_open( Statement::parse( $sql ), $sql ), $sql );
+		}
+	}
 }

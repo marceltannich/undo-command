@@ -11,7 +11,11 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /**
- * The only class that reads and writes the journal tables.
+ * Reads and writes the entries and rows of the journal.
+ *
+ * The tables themselves (definition, install, inspection and the check
+ * that they exist) are Journal_Schema's. Only these two classes touch the
+ * journal tables.
  *
  * @since 1.0.0
  */
@@ -23,6 +27,20 @@ class Journal {
 	 * @since 1.0.0
 	 */
 	const STATUS_RECORDING = 'recording';
+
+	/**
+	 * The entries table without the prefix: one row per recorded command.
+	 *
+	 * @since 1.0.0
+	 */
+	const ENTRIES_TABLE = 'undo_entries';
+
+	/**
+	 * The rows table without the prefix: the recorded rows of every entry.
+	 *
+	 * @since 1.0.0
+	 */
+	const ROWS_TABLE = 'undo_rows';
 
 	/**
 	 * Status of an entry in which something was not recorded.
@@ -69,111 +87,11 @@ class Journal {
 	private const ROW_TUPLE_TEXT_BYTES = 74;
 
 	/**
-	 * The columns of docs/design.md "The journal", per table, in order: type
-	 * as MySQL 8 spells it, nullable, default (null for none) and whether the
-	 * column is AUTO_INCREMENT.
-	 */
-	const COLUMNS = array(
-		'undo_entries' => array(
-			'id'              => array( 'bigint unsigned', false, null, true ),
-			'blog_id'         => array( 'bigint unsigned', false, '0', false ),
-			'command'         => array( 'text', false, null, false ),
-			'wp_user'         => array( 'bigint unsigned', false, '0', false ),
-			'system_user'     => array( 'varchar(64)', false, '', false ),
-			'started_at'      => array( 'datetime', false, null, false ),
-			'finished_at'     => array( 'datetime', true, null, false ),
-			'status'          => array( 'varchar(20)', false, null, false ),
-			'partial_reasons' => array( 'text', true, null, false ),
-			'row_count'       => array( 'int unsigned', false, '0', false ),
-			'byte_count'      => array( 'bigint unsigned', false, '0', false ),
-			'excluded_count'  => array( 'int unsigned', false, '0', false ),
-			'undone_by'       => array( 'bigint unsigned', true, null, false ),
-		),
-		'undo_rows'    => array(
-			'id'          => array( 'bigint unsigned', false, null, true ),
-			'entry_id'    => array( 'bigint unsigned', false, null, false ),
-			'seq'         => array( 'int unsigned', false, null, false ),
-			'table_name'  => array( 'varbinary(255)', false, null, false ),
-			'pk_json'     => array( 'varbinary(255)', false, null, false ),
-			'operation'   => array( 'char(1)', false, null, false ),
-			'before_data' => array( 'longblob', true, null, false ),
-			'after_hash'  => array( 'binary(20)', true, null, false ),
-		),
-	);
-
-	/**
-	 * The keys of docs/design.md "The journal", per table: name, whether it is
-	 * unique, and its columns in order.
-	 */
-	const KEYS = array(
-		'undo_entries' => array(
-			'PRIMARY'     => array( true, array( 'id' ) ),
-			'blog_status' => array( false, array( 'blog_id', 'status' ) ),
-		),
-		'undo_rows'    => array(
-			'PRIMARY'   => array( true, array( 'id' ) ),
-			'entry_seq' => array( false, array( 'entry_id', 'seq' ) ),
-		),
-	);
-
-	/**
-	 * The column and key lines of the CREATE TABLE statements, from
-	 * docs/design.md without its comments. COLUMNS and KEYS describe the same
-	 * tables; the check after CREATE TABLE fails if the two drift apart.
-	 */
-	const CREATE_DEFINITIONS = array(
-		'undo_entries' => "
-  id bigint unsigned NOT NULL AUTO_INCREMENT,
-  blog_id bigint unsigned NOT NULL DEFAULT 0,
-  command text NOT NULL,
-  wp_user bigint unsigned NOT NULL DEFAULT 0,
-  system_user varchar(64) NOT NULL DEFAULT '',
-  started_at datetime NOT NULL,
-  finished_at datetime NULL,
-  status varchar(20) NOT NULL,
-  partial_reasons text NULL,
-  row_count int unsigned NOT NULL DEFAULT 0,
-  byte_count bigint unsigned NOT NULL DEFAULT 0,
-  excluded_count int unsigned NOT NULL DEFAULT 0,
-  undone_by bigint unsigned NULL,
-  PRIMARY KEY (id),
-  KEY blog_status (blog_id, status)
-",
-		'undo_rows'    => '
-  id bigint unsigned NOT NULL AUTO_INCREMENT,
-  entry_id bigint unsigned NOT NULL,
-  seq int unsigned NOT NULL,
-  table_name varbinary(255) NOT NULL,
-  pk_json varbinary(255) NOT NULL,
-  operation char(1) NOT NULL,
-  before_data longblob NULL,
-  after_hash binary(20) NULL,
-  PRIMARY KEY (id),
-  KEY entry_seq (entry_id, seq)
-',
-	);
-
-	/**
 	 * The database connection.
 	 *
 	 * @var \wpdb
 	 */
 	private $database;
-
-	/**
-	 * Why the last install() could not create or verify the tables, or ''.
-	 *
-	 * @var string
-	 */
-	private $install_error = '';
-
-	/**
-	 * The table that made the last install() stop before creating anything,
-	 * and its first difference from the definition. Empty when none did.
-	 *
-	 * @var string[]
-	 */
-	private $mismatch = array();
 
 	/**
 	 * Receives the text of every recorder query before it is sent, or null.
@@ -188,13 +106,6 @@ class Journal {
 	 * @var string
 	 */
 	private $insert_id_restore_error = '';
-
-	/**
-	 * Why an existing journal table could not be checked in step 1, as a sentence, or ''.
-	 *
-	 * @var string
-	 */
-	private $check_error = '';
 
 	/**
 	 * The database that holds the journal, or '' for the connection's current one.
@@ -243,6 +154,17 @@ class Journal {
 	}
 
 	/**
+	 * The database every journal query is qualified with, or '' for the connection's current one.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return string
+	 */
+	public function database_name(): string {
+		return $this->database_name;
+	}
+
+	/**
 	 * Why the last create_entry() could not set LAST_INSERT_ID() back, or ''.
 	 *
 	 * The entry row exists in that case; the command's next statement may
@@ -267,7 +189,7 @@ class Journal {
 	 * @return string
 	 */
 	public function entries_table(): string {
-		return $this->database->base_prefix . 'undo_entries';
+		return $this->database->base_prefix . self::ENTRIES_TABLE;
 	}
 
 	/**
@@ -278,204 +200,7 @@ class Journal {
 	 * @return string
 	 */
 	public function rows_table(): string {
-		return $this->database->base_prefix . 'undo_rows';
-	}
-
-	/**
-	 * Says why a journal table name cannot be used, before anything is created.
-	 *
-	 * A long table prefix can make a name longer than the 64 characters
-	 * MySQL and MariaDB allow.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return string The reason, as a sentence, or '' when both names can be used.
-	 */
-	public function table_name_error(): string {
-		foreach ( $this->table_names() as $table_name ) {
-			try {
-				Statement::quote_identifier( $table_name );
-			} catch ( InvalidArgumentException $invalid_name ) {
-				return sprintf( 'The journal table name %s cannot be used: %s', $table_name, lcfirst( $invalid_name->getMessage() ) );
-			}
-		}
-
-		return '';
-	}
-
-	/**
-	 * Creates the journal tables that are missing and checks both.
-	 *
-	 * Three steps (docs/design.md "The journal"): inspect every existing
-	 * journal table and stop before creating anything if one differs from the
-	 * definition; create the missing ones; inspect both again. An existing
-	 * table is never altered, renamed or dropped, also not one that step 2
-	 * created and step 3 rejects.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return string[] The tables this call created.
-	 */
-	public function install(): array {
-		$this->install_error = '';
-		$this->mismatch      = array();
-		$this->check_error   = '';
-
-		$table_name_error = $this->table_name_error();
-		if ( '' !== $table_name_error ) {
-			$this->install_error = rtrim( lcfirst( $table_name_error ), '.' );
-			return array();
-		}
-
-		$missing_tables = array();
-		foreach ( $this->table_names() as $journal_table => $table_name ) {
-			try {
-				$inspection = $this->inspect( $journal_table, $table_name );
-			} catch ( RuntimeException $failed_check ) {
-				// A failed query must not read as "no such table" or "no
-				// trigger": that would create tables or accept a journal
-				// that was never checked.
-				$this->check_error = sprintf( 'Table %s could not be checked: %s', $table_name, $failed_check->getMessage() );
-				return array();
-			}
-			if ( ! $inspection['exists'] ) {
-				$missing_tables[ $journal_table ] = $table_name;
-			} elseif ( '' !== $inspection['difference'] ) {
-				$this->mismatch = array(
-					'table'      => $table_name,
-					'difference' => $inspection['difference'],
-				);
-				return array();
-			}
-		}
-
-		$created_tables = array();
-		foreach ( $missing_tables as $journal_table => $table_name ) {
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange -- The identifier is quoted by the helper; the rest is fixed text.
-			$created = $this->database->query( 'CREATE TABLE IF NOT EXISTS ' . Statement::quote_identifier( $table_name ) . ' (' . self::CREATE_DEFINITIONS[ $journal_table ] . ') ENGINE=InnoDB ' . $this->database->get_charset_collate() );
-			if ( false === $created ) {
-				$this->install_error = self::database_error( (string) $this->database->last_error );
-				return $created_tables;
-			}
-			$created_tables[] = $table_name;
-		}
-
-		foreach ( $this->table_names() as $journal_table => $table_name ) {
-			try {
-				$inspection = $this->inspect( $journal_table, $table_name );
-			} catch ( RuntimeException $failed_check ) {
-				$this->install_error = sprintf( 'table %s could not be checked: %s', $table_name, $failed_check->getMessage() );
-				return $created_tables;
-			}
-			if ( ! $inspection['exists'] ) {
-				$this->install_error = sprintf( 'table %s does not exist after CREATE TABLE', $table_name );
-				return $created_tables;
-			}
-			if ( '' !== $inspection['difference'] ) {
-				$this->install_error = sprintf( 'table %s does not match the journal definition: %s', $table_name, $inspection['difference'] );
-				return $created_tables;
-			}
-		}
-
-		return $created_tables;
-	}
-
-	/**
-	 * Why the last install() could not check an existing journal table before creating anything.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return string A sentence that names the table and the database error, or '' when every check ran.
-	 */
-	public function check_error(): string {
-		return $this->check_error;
-	}
-
-	/**
-	 * Why the last install() could not create or verify the tables.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return string The reason, or '' when there was none.
-	 */
-	public function install_error(): string {
-		return $this->install_error;
-	}
-
-	/**
-	 * The existing table that made the last install() stop before creating anything.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return string[] `table` and `difference`, or an empty array when no table differed.
-	 */
-	public function mismatch(): array {
-		return $this->mismatch;
-	}
-
-	/**
-	 * Names the journal tables that do not exist.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @throws RuntimeException When the lookup query fails.
-	 *
-	 * @return string[] Table names, entries table first.
-	 */
-	public function missing_tables(): array {
-		$missing_tables = array();
-		foreach ( $this->table_names() as $table_name ) {
-			if ( array() === $this->existing_tables( $table_name ) ) {
-				$missing_tables[] = $table_name;
-			}
-		}
-
-		return $missing_tables;
-	}
-
-	/**
-	 * Names the journal tables that do not exist, with one query.
-	 *
-	 * The recorder runs this once per command, at the first write, so it
-	 * takes the server's lower_case_table_names from the session query that
-	 * runs at the same moment instead of reading it again.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int $lower_case_table_names The server's lower_case_table_names.
-	 * @throws RuntimeException When the query fails.
-	 * @return string[] Table names, entries table first.
-	 */
-	public function missing_tables_for( int $lower_case_table_names ): array {
-		$query           = $this->announced(
-			'' === $this->database_name
-				? $this->database->prepare(
-					'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) IN (LOWER(%s), LOWER(%s)) LIMIT 10' . self::QUERY_MARKER,
-					$this->entries_table(),
-					$this->rows_table()
-				)
-				: $this->database->prepare(
-					'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND LOWER(TABLE_NAME) IN (LOWER(%s), LOWER(%s)) LIMIT 10' . self::QUERY_MARKER,
-					$this->database_name,
-					$this->entries_table(),
-					$this->rows_table()
-				)
-		);
-		$candidate_names = $this->checked_result(
-			function () use ( $query ) {
-				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-				return $this->database->get_col( $query );
-			}
-		);
-
-		$missing_tables = array();
-		foreach ( $this->table_names() as $table_name ) {
-			if ( array() === self::matching_table_names( $table_name, array_map( 'strval', $candidate_names ), $lower_case_table_names ) ) {
-				$missing_tables[] = $table_name;
-			}
-		}
-
-		return $missing_tables;
+		return $this->database->base_prefix . self::ROWS_TABLE;
 	}
 
 	/**
@@ -543,7 +268,8 @@ class Journal {
 	 * @since 1.0.0
 	 *
 	 * @param int     $entry_id The entry.
-	 * @param array[] $rows     Each with `seq`, `table_name`, `pk_json`, `operation` and `before_data`.
+	 * @param array[] $rows     Each with `seq`, `table_name`, `pk_json`, `operation` and `before_data`
+	 *                          (null for an inserted row).
 	 * Table name and key are stored as the bytes they are, so a journal in
 	 * any character set holds them. When LAST_INSERT_ID() could not be set
 	 * back, the rows exist and insert_id_restore_error() says why.
@@ -558,6 +284,11 @@ class Journal {
 		$tuples = array();
 		$values = array();
 		foreach ( $rows as $row ) {
+			if ( null === $row['before_data'] ) {
+				$tuples[] = '(%d, %d, UNHEX(%s), UNHEX(%s), %s, NULL)';
+				array_push( $values, $entry_id, (int) $row['seq'], bin2hex( (string) $row['table_name'] ), bin2hex( (string) $row['pk_json'] ), (string) $row['operation'] );
+				continue;
+			}
 			$tuples[] = '(%d, %d, UNHEX(%s), UNHEX(%s), %s, UNHEX(%s))';
 			array_push( $values, $entry_id, (int) $row['seq'], bin2hex( (string) $row['table_name'] ), bin2hex( (string) $row['pk_json'] ), (string) $row['operation'], bin2hex( (string) $row['before_data'] ) );
 		}
@@ -575,7 +306,7 @@ class Journal {
 	 * @since 1.0.0
 	 *
 	 * @param int   $entry_id The entry.
-	 * @param array $results  Sequence number => operation (`U` or `D`) and after-hash (20 bytes, or null).
+	 * @param array $results  Sequence number => operation (`U`, `D` or `I`) and after-hash (20 bytes, or null).
 	 * @throws RuntimeException When the write fails; the message names only the error number.
 	 */
 	public function update_row_results( int $entry_id, array $results ) {
@@ -608,6 +339,94 @@ class Journal {
 	}
 
 	/**
+	 * Deletes rows of an entry by sequence number: rows the command inserted that are gone at close.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int   $entry_id The entry.
+	 * @param int[] $seqs     Sequence numbers, at least one.
+	 * @throws RuntimeException When the write fails; the message names only the error number.
+	 */
+	public function delete_entry_rows( int $entry_id, array $seqs ) {
+		if ( array() === $seqs ) {
+			return;
+		}
+		$this->write(
+			'DELETE FROM ' . $this->quoted_rows_table() . ' WHERE entry_id = %d AND seq IN (' . implode( ', ', array_fill( 0, count( $seqs ), '%d' ) ) . ')',
+			array_merge( array( $entry_id ), array_map( 'intval', $seqs ) ),
+			true
+		);
+	}
+
+	/**
+	 * Ids of entries that started before a time, oldest first.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $cutoff UTC, `Y-m-d H:i:s`.
+	 * @param int    $limit  The most ids to return.
+	 * @throws RuntimeException When the query fails; its code is the server's error number.
+	 * @return int[]
+	 */
+	public function old_entry_ids( string $cutoff, int $limit ): array {
+		return $this->prune_ids( $this->database->prepare( 'SELECT id FROM ' . $this->quoted_entries_table() . ' WHERE started_at < %s ORDER BY id LIMIT %d', $cutoff, $limit ) );
+	}
+
+	/**
+	 * Deletes entries by id that still started before a time.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int[]  $entry_ids Entry ids, at least one.
+	 * @param string $cutoff    UTC, `Y-m-d H:i:s`.
+	 * @throws RuntimeException When the query fails; its code is the server's error number.
+	 */
+	public function delete_entries( array $entry_ids, string $cutoff ) {
+		$this->prune_delete( $this->database->prepare( 'DELETE FROM ' . $this->quoted_entries_table() . ' WHERE id IN (' . self::id_placeholders( $entry_ids ) . ') AND started_at < %s', ...array_merge( array_map( 'intval', $entry_ids ), array( $cutoff ) ) ) );
+	}
+
+	/**
+	 * Ids of rows of the given entries, in id order.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int[] $entry_ids Entry ids, at least one.
+	 * @param int   $limit     The most ids to return.
+	 * @throws RuntimeException When the query fails; its code is the server's error number.
+	 * @return int[]
+	 */
+	public function row_ids_of_entries( array $entry_ids, int $limit ): array {
+		return $this->prune_ids( $this->database->prepare( 'SELECT id FROM ' . $this->quoted_rows_table() . ' WHERE entry_id IN (' . self::id_placeholders( $entry_ids ) . ') ORDER BY id LIMIT %d', ...array_merge( array_map( 'intval', $entry_ids ), array( $limit ) ) ) );
+	}
+
+	/**
+	 * Ids of rows whose entry does not exist, as an interrupted prune leaves them.
+	 *
+	 * One snapshot for both tables, and an entry commits before its rows: another process's row is never taken.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int $limit The most ids to return.
+	 * @throws RuntimeException When the query fails; its code is the server's error number.
+	 * @return int[]
+	 */
+	public function orphaned_row_ids( int $limit ): array {
+		return $this->prune_ids( $this->database->prepare( 'SELECT r.id FROM ' . $this->quoted_rows_table() . ' AS r WHERE NOT EXISTS (SELECT 1 FROM ' . $this->quoted_entries_table() . ' AS e WHERE e.id = r.entry_id) ORDER BY r.id LIMIT %d', $limit ) );
+	}
+
+	/**
+	 * Deletes rows by id.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int[] $row_ids Row ids, at least one.
+	 * @throws RuntimeException When the query fails; its code is the server's error number.
+	 */
+	public function delete_rows_by_id( array $row_ids ) {
+		$this->prune_delete( $this->database->prepare( 'DELETE FROM ' . $this->quoted_rows_table() . ' WHERE id IN (' . self::id_placeholders( $row_ids ) . ')', ...array_map( 'intval', $row_ids ) ) );
+	}
+
+	/**
 	 * The rows of an entry in sequence order, decoded.
 	 *
 	 * @since 1.0.0
@@ -618,7 +437,7 @@ class Journal {
 	 *                 `before` (the decoded row, or null) and `after_hash` (20 bytes, or null).
 	 */
 	public function rows_of_entry( int $entry_id ): array {
-		$query = $this->announced( $this->database->prepare( 'SELECT seq, table_name, pk_json, operation, before_data, after_hash FROM ' . $this->quoted_rows_table() . ' WHERE entry_id = %d ORDER BY seq LIMIT 18446744073709551615', $entry_id ) . self::QUERY_MARKER );
+		$query = $this->announce( $this->database->prepare( 'SELECT seq, table_name, pk_json, operation, before_data, after_hash FROM ' . $this->quoted_rows_table() . ' WHERE entry_id = %d ORDER BY seq LIMIT 18446744073709551615', $entry_id ) . self::QUERY_MARKER );
 		$rows  = $this->checked_result(
 			function () use ( $query ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
@@ -687,7 +506,7 @@ class Journal {
 		// MySQL counts changed rows only: closing an entry a second time within
 		// the same second changes nothing, so no affected row is checked again.
 		if ( (int) $this->database->rows_affected < 1 ) {
-			$query        = $this->announced( $this->database->prepare( 'SELECT COUNT(*) FROM ' . $this->quoted_entries_table() . ' WHERE id = %d', $entry_id ) . self::QUERY_MARKER );
+			$query        = $this->announce( $this->database->prepare( 'SELECT COUNT(*) FROM ' . $this->quoted_entries_table() . ' WHERE id = %d', $entry_id ) . self::QUERY_MARKER );
 			$entry_exists = $this->checked_result(
 				function () use ( $query ) {
 					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
@@ -702,6 +521,18 @@ class Journal {
 	}
 
 	/**
+	 * Deletes an entry row that never got anything to hold: created before an insert that then did not insert.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int $entry_id The entry, still `recording`.
+	 * @throws RuntimeException When the write fails.
+	 */
+	public function delete_empty_entry( int $entry_id ) {
+		$this->write( 'DELETE FROM ' . $this->quoted_entries_table() . ' WHERE id = %d AND status = %s', array( $entry_id, self::STATUS_RECORDING ) );
+	}
+
+	/**
 	 * Whether an entry row exists, as this connection sees it.
 	 *
 	 * @since 1.0.0
@@ -711,7 +542,7 @@ class Journal {
 	 * @return bool
 	 */
 	public function entry_exists( int $entry_id ): bool {
-		$query = $this->announced( $this->database->prepare( 'SELECT COUNT(*) FROM ' . $this->quoted_entries_table() . ' WHERE id = %d', $entry_id ) . self::QUERY_MARKER );
+		$query = $this->announce( $this->database->prepare( 'SELECT COUNT(*) FROM ' . $this->quoted_entries_table() . ' WHERE id = %d', $entry_id ) . self::QUERY_MARKER );
 		$count = $this->checked_result(
 			function () use ( $query ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
@@ -720,73 +551,6 @@ class Journal {
 		);
 
 		return '0' !== (string) $count;
-	}
-
-	/**
-	 * Picks the table names that the server treats as $table_name.
-	 *
-	 * With lower_case_table_names 0 the server compares names exactly; with
-	 * 1 or 2 it ignores case.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string   $table_name             The name to look for.
-	 * @param string[] $candidate_names        Names of existing tables.
-	 * @param int      $lower_case_table_names The server's lower_case_table_names.
-	 * @return string[] The matching names, in the order given.
-	 */
-	public static function matching_table_names( string $table_name, array $candidate_names, int $lower_case_table_names ): array {
-		$matching_names = array();
-		foreach ( $candidate_names as $candidate_name ) {
-			$matches = 0 === $lower_case_table_names
-				? $candidate_name === $table_name
-				: strtolower( $candidate_name ) === strtolower( $table_name );
-			if ( $matches ) {
-				$matching_names[] = $candidate_name;
-			}
-		}
-
-		return $matching_names;
-	}
-
-
-	/**
-	 * The full table names, keyed by the journal table they hold.
-	 *
-	 * @return string[]
-	 */
-	private function table_names(): array {
-		return array(
-			'undo_entries' => $this->entries_table(),
-			'undo_rows'    => $this->rows_table(),
-		);
-	}
-
-	/**
-	 * Names of the existing tables that the server treats as $table_name.
-	 *
-	 * @param string $table_name The table name.
-	 * @throws RuntimeException When a query fails.
-	 * @return string[]
-	 */
-	private function existing_tables( string $table_name ): array {
-		$candidate_names        = $this->checked_result(
-			function () use ( $table_name ) {
-				return $this->database->get_col(
-					$this->database->prepare(
-						'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = LOWER(%s)',
-						$table_name
-					)
-				);
-			}
-		);
-		$lower_case_table_names = $this->checked_result(
-			function () {
-				return $this->database->get_var( 'SELECT @@lower_case_table_names' );
-			}
-		);
-
-		return self::matching_table_names( $table_name, array_map( 'strval', $candidate_names ), (int) $lower_case_table_names );
 	}
 
 	/**
@@ -850,7 +614,7 @@ class Journal {
 	 * @return array The id of the first inserted row, and why LAST_INSERT_ID() could not be set back ('' when it was).
 	 */
 	private function insert_keeping_last_insert_id( string $query_template, array $values, bool $row_write = false ): array {
-		$query              = $this->announced( 'SELECT LAST_INSERT_ID()' . self::QUERY_MARKER );
+		$query              = $this->announce( 'SELECT LAST_INSERT_ID()' . self::QUERY_MARKER );
 		$previous_insert_id = $this->checked_result(
 			function () use ( $query ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed text.
@@ -876,6 +640,48 @@ class Journal {
 	}
 
 	/**
+	 * Runs one SELECT of ids for the prune.
+	 *
+	 * @param string $query The prepared query, without the package marker.
+	 * @throws RuntimeException When the query fails; its code is the server's error number, the message names no value.
+	 * @return int[]
+	 */
+	private function prune_ids( string $query ): array {
+		$this->database->flush();
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared by the caller.
+		$ids = $this->database->get_col( $this->announce( $query . self::QUERY_MARKER ) );
+		if ( '' !== trim( (string) $this->database->last_error ) || ! is_array( $ids ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A fixed message; the code is the error number.
+			throw new RuntimeException( 'a prune query failed', $this->error_number() );
+		}
+		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Runs one DELETE for the prune.
+	 *
+	 * @param string $query The prepared query, without the package marker.
+	 * @throws RuntimeException When the query fails; its code is the server's error number, the message names no value.
+	 */
+	private function prune_delete( string $query ) {
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- Prepared by the caller; the journal is never cached.
+		if ( false === $this->database->query( $this->announce( $query . self::QUERY_MARKER ) ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A fixed message; the code is the error number.
+			throw new RuntimeException( 'a prune query failed', $this->error_number() );
+		}
+	}
+
+	/**
+	 * One `%d` per id, joined with commas.
+	 *
+	 * @param int[] $ids The ids.
+	 * @return string
+	 */
+	private static function id_placeholders( array $ids ): string {
+		return implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+	}
+
+	/**
 	 * Runs one journal write and fails loudly.
 	 *
 	 * @param string $query_template A fixed query from this class with placeholders; the only
@@ -887,7 +693,7 @@ class Journal {
 	 */
 	private function write( string $query_template, array $values, bool $row_write = false ) {
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- The template is fixed text plus an identifier quoted by the helper; every value is a placeholder. The journal is never cached.
-		$result = $this->database->query( $this->announced( $this->database->prepare( $query_template, ...$values ) . self::QUERY_MARKER ) );
+		$result = $this->database->query( $this->announce( $this->database->prepare( $query_template, ...$values ) . self::QUERY_MARKER ) );
 		if ( false === $result ) {
 			if ( $row_write ) {
 				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
@@ -914,12 +720,14 @@ class Journal {
 	}
 
 	/**
-	 * Tells the listener about a query and returns it unchanged.
+	 * Tells the listener about a journal query and returns it unchanged.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $query The exact text about to be sent.
 	 * @return string
 	 */
-	private function announced( string $query ): string {
+	public function announce( string $query ): string {
 		if ( null !== $this->query_listener ) {
 			// The listener compares with what the `query` filter sees, after wpdb took out its placeholder escape.
 			call_user_func( $this->query_listener, method_exists( $this->database, 'remove_placeholder_escape' ) ? $this->database->remove_placeholder_escape( $query ) : $query );
@@ -965,143 +773,16 @@ class Journal {
 		return $result;
 	}
 
-	/**
-	 * Reads one journal table's structure and compares it with the definition.
-	 *
-	 * @param string $journal_table `undo_entries` or `undo_rows`.
-	 * @param string $table_name    The full table name.
-	 * @throws RuntimeException When a query fails.
-	 * @return array `exists` (bool) and `difference` ('' when the table matches).
-	 */
-	private function inspect( string $journal_table, string $table_name ): array {
-		$existing_tables = $this->existing_tables( $table_name );
-		if ( array() === $existing_tables ) {
-			return array(
-				'exists'     => false,
-				'difference' => '',
-			);
-		}
-		if ( count( $existing_tables ) > 1 ) {
-			return array(
-				'exists'     => true,
-				'difference' => sprintf( '%d tables match this name', count( $existing_tables ) ),
-			);
-		}
-		$existing_table = $existing_tables[0];
-
-		// information_schema may compare names without regard to case, so
-		// every query also returns TABLE_NAME, and only exact rows count.
-		$table_rows  = $this->exact_rows(
-			$existing_table,
-			'SELECT TABLE_NAME AS table_name, TABLE_TYPE AS table_type, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s'
-		);
-		$column_rows = $this->exact_rows(
-			$existing_table,
-			'SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, COLUMN_TYPE AS column_type, IS_NULLABLE AS is_nullable, COLUMN_DEFAULT AS column_default, EXTRA AS extra FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s ORDER BY ORDINAL_POSITION'
-		);
-		$index_rows  = $this->exact_rows(
-			$existing_table,
-			'SELECT TABLE_NAME AS table_name, INDEX_NAME AS index_name, NON_UNIQUE AS non_unique, SEQ_IN_INDEX AS seq_in_index, COLUMN_NAME AS column_name, SUB_PART AS sub_part FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s'
-		);
-		if ( array() === $table_rows ) {
-			// Dropped between the two reads.
-			return array(
-				'exists'     => false,
-				'difference' => '',
-			);
-		}
-		$table_row               = $table_rows[0];
-		$table_row['is_mariadb'] = false !== stripos( (string) $this->database->db_server_info(), 'MariaDB' );
-
-		return array(
-			'exists'     => true,
-			'difference' => Journal_Structure::difference( $journal_table, $table_row, $column_rows, $index_rows, $this->attachment_rows( $existing_table ) ),
-		);
-	}
-
-	/**
-	 * CHECK constraints and foreign keys of a table, foreign keys of other
-	 * tables that point at it, and its triggers, in that order.
-	 *
-	 * @param string $table_name The exact table name.
-	 * @throws RuntimeException When a query fails.
-	 * @return array[] Rows as Journal_Structure::difference() takes them.
-	 */
-	private function attachment_rows( string $table_name ): array {
-		$attachment_rows = array();
-
-		$constraint_rows = $this->exact_rows(
-			$table_name,
-			"SELECT TABLE_NAME AS table_name, CONSTRAINT_NAME AS name, CONSTRAINT_TYPE AS constraint_type FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = %s AND CONSTRAINT_TYPE IN ('CHECK', 'FOREIGN KEY') ORDER BY CONSTRAINT_TYPE, CONSTRAINT_NAME"
-		);
-		foreach ( $constraint_rows as $constraint_row ) {
-			$attachment_rows[] = array(
-				'kind' => 'CHECK' === $constraint_row['constraint_type'] ? 'check' : 'foreign key',
-				'name' => (string) $constraint_row['name'],
-			);
-		}
-
-		$referencing_rows = $this->exact_rows(
-			$table_name,
-			'SELECT REFERENCED_TABLE_NAME AS table_name, CONSTRAINT_NAME AS name, TABLE_NAME AS referencing_table FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE UNIQUE_CONSTRAINT_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = %s ORDER BY CONSTRAINT_NAME'
-		);
-		foreach ( $referencing_rows as $referencing_row ) {
-			$attachment_rows[] = array(
-				'kind'  => 'referencing foreign key',
-				'name'  => (string) $referencing_row['name'],
-				'table' => (string) $referencing_row['referencing_table'],
-			);
-		}
-
-		$trigger_rows = $this->exact_rows(
-			$table_name,
-			'SELECT EVENT_OBJECT_TABLE AS table_name, TRIGGER_NAME AS name FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = %s ORDER BY TRIGGER_NAME'
-		);
-		foreach ( $trigger_rows as $trigger_row ) {
-			$attachment_rows[] = array(
-				'kind' => 'trigger',
-				'name' => (string) $trigger_row['name'],
-			);
-		}
-
-		return $attachment_rows;
-	}
-
-	/**
-	 * Runs an information_schema query for one table and keeps the rows of exactly that table.
-	 *
-	 * @param string $table_name The exact table name.
-	 * @param string $query      A query with one %s placeholder for the table name that returns `table_name`.
-	 *                           Only fixed strings from this class.
-	 * @throws RuntimeException When the query fails.
-	 * @return array[]
-	 */
-	private function exact_rows( string $table_name, string $query ): array {
-		$rows = $this->checked_result(
-			function () use ( $table_name, $query ) {
-				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $query is one of the fixed strings in inspect() and attachment_rows().
-				return $this->database->get_results( $this->database->prepare( $query, $table_name ), ARRAY_A );
-			}
-		);
-
-		return array_values(
-			array_filter(
-				$rows,
-				static function ( $row ) use ( $table_name ) {
-					return $table_name === $row['table_name'];
-				}
-			)
-		);
-	}
-
 
 	/**
 	 * A database error for a message, which wpdb sometimes leaves empty.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param string $database_error The error from wpdb.
 	 * @return string
 	 */
-	private static function database_error( string $database_error ): string {
+	public static function database_error( string $database_error ): string {
 		$database_error = rtrim( trim( $database_error ), '.' );
 		return '' === $database_error ? 'the database gave no reason' : $database_error;
 	}

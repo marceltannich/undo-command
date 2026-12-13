@@ -1,0 +1,5 @@
+{
+	"select_statements": 1.10,
+	"post_update": 1.25,
+	"search_replace": 2.00
+}

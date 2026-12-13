@@ -4,6 +4,7 @@ namespace Tannich\Undo_Command\Tests\Unit;
 
 use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Journal_Structure;
+use Tannich\Undo_Command\Table_Details;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 /**
@@ -545,9 +546,9 @@ final class Journal_Structure_Test extends TestCase {
 	public function test_names_match_exactly_when_lower_case_table_names_is_0() {
 		$this->assertSame(
 			array( 'WP_Site_undo_rows' ),
-			Journal::matching_table_names( 'WP_Site_undo_rows', array( 'wp_site_undo_rows', 'WP_Site_undo_rows' ), 0 )
+			Table_Details::matching_names( 'WP_Site_undo_rows', array( 'wp_site_undo_rows', 'WP_Site_undo_rows' ), 0 )
 		);
-		$this->assertSame( array(), Journal::matching_table_names( 'WP_Site_undo_rows', array( 'wp_site_undo_rows' ), 0 ) );
+		$this->assertSame( array(), Table_Details::matching_names( 'WP_Site_undo_rows', array( 'wp_site_undo_rows' ), 0 ) );
 	}
 
 	public function data_case_insensitive_settings() {
@@ -563,14 +564,14 @@ final class Journal_Structure_Test extends TestCase {
 	public function test_names_match_without_regard_to_case_when_lower_case_table_names_is_not_0( $lower_case_table_names ) {
 		$this->assertSame(
 			array( 'wp_site_undo_rows' ),
-			Journal::matching_table_names( 'WP_Site_undo_rows', array( 'wp_site_undo_rows', 'wp_site_undo_rows_old' ), $lower_case_table_names )
+			Table_Details::matching_names( 'WP_Site_undo_rows', array( 'wp_site_undo_rows', 'wp_site_undo_rows_old' ), $lower_case_table_names )
 		);
 	}
 
 	public function test_two_tables_matching_one_name_are_both_returned() {
 		$this->assertSame(
 			array( 'wp_undo_rows', 'WP_UNDO_ROWS' ),
-			Journal::matching_table_names( 'wp_undo_rows', array( 'wp_undo_rows', 'WP_UNDO_ROWS' ), 2 )
+			Table_Details::matching_names( 'wp_undo_rows', array( 'wp_undo_rows', 'WP_UNDO_ROWS' ), 2 )
 		);
 	}
 }

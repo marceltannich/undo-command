@@ -3,6 +3,7 @@
 namespace Tannich\Undo_Command\Tests\Integration;
 
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Statement;
 use WP_UnitTestCase;
 
@@ -80,7 +81,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 	public function test_install_creates_both_tables_with_the_columns_of_the_design() {
 		global $wpdb;
 
-		( new Journal( $wpdb ) )->install();
+		( new Journal_Schema( $wpdb ) )->install();
 
 		foreach ( self::EXPECTED_COLUMNS as $suffix => $expected_columns ) {
 			$this->assertSame( $expected_columns, $this->columns_of( $wpdb->base_prefix . $suffix ), $suffix );
@@ -90,7 +91,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 	public function test_install_creates_both_tables_with_the_keys_of_the_design() {
 		global $wpdb;
 
-		( new Journal( $wpdb ) )->install();
+		( new Journal_Schema( $wpdb ) )->install();
 
 		foreach ( self::EXPECTED_KEYS as $suffix => $expected_keys ) {
 			$this->assertSame( $expected_keys, $this->keys_of( $wpdb->base_prefix . $suffix ), $suffix );
@@ -100,7 +101,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 	public function test_install_uses_the_charset_and_collation_of_the_site() {
 		global $wpdb;
 
-		( new Journal( $wpdb ) )->install();
+		( new Journal_Schema( $wpdb ) )->install();
 
 		$expected_collation = $wpdb->collate;
 		if ( '' === $expected_collation ) {
@@ -130,7 +131,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 	public function test_second_install_changes_nothing() {
 		global $wpdb;
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		$this->assertSame( array( $journal->entries_table(), $journal->rows_table() ), $journal->install() );
 		$definitions_after_first_install = $this->show_create_tables();
 
@@ -144,7 +145,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 	public function test_second_install_leaves_journal_rows_alone() {
 		global $wpdb;
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		$journal->install();
 		$entries_table = $journal->entries_table();
 		// A plain INSERT: wpdb::insert() would cache the column lengths of
@@ -165,7 +166,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 	public function test_install_recreates_a_missing_table_and_keeps_the_other() {
 		global $wpdb;
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		$journal->install();
 		$rows_table = $journal->rows_table();
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- Fixed test table name.
@@ -181,7 +182,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 	public function test_missing_tables_names_both_tables_before_install() {
 		global $wpdb;
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 
 		$this->assertSame( array( $journal->entries_table(), $journal->rows_table() ), $journal->missing_tables() );
 	}
@@ -195,7 +196,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 		add_filter( 'query', $break_rows_table );
 		$suppress = $wpdb->suppress_errors( true );
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		$journal->install();
 
 		$wpdb->suppress_errors( $suppress );
@@ -211,7 +212,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 		// wpdb::set_prefix() would refuse this prefix, but a drop-in may not.
 		$base_prefix       = $wpdb->base_prefix;
 		$wpdb->base_prefix = 'wptests-';
-		$journal           = new Journal( $wpdb );
+		$journal           = new Journal_Schema( $wpdb );
 
 		try {
 			$created_tables = $journal->install();

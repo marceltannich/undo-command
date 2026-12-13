@@ -121,6 +121,20 @@ final class Session {
 	private $character_set_results = '';
 
 	/**
+	 * The session sql_mode at the last read.
+	 *
+	 * @var string
+	 */
+	private $sql_mode = '';
+
+	/**
+	 * The session character_set_client at the last read, lower case.
+	 *
+	 * @var string
+	 */
+	private $character_set_client = '';
+
+	/**
 	 * Whether a read found autocommit off, and nobody took the news yet.
 	 *
 	 * @var bool
@@ -248,10 +262,12 @@ final class Session {
 	/**
 	 * Notes the statement the filter is looking at now.
 	 *
-	 * An update or delete without reasons cannot read FOUND_ROWS(),
-	 * ROW_COUNT() or LAST_INSERT_ID(): the classifier refuses a call of any
-	 * of them in its `WHERE`, `SET` and `ORDER BY`. A name in a literal, a
-	 * comment or an identifier then does not stop its package queries.
+	 * An update, delete, insert or upsert without reasons cannot read
+	 * FOUND_ROWS(), ROW_COUNT() or LAST_INSERT_ID(): the classifier refuses a
+	 * call of any of them in the `WHERE`, `SET` and `ORDER BY` of an update
+	 * or delete and in the `ON DUPLICATE KEY UPDATE` of an upsert, and takes
+	 * only plain literals as insert values. A name in a literal, a comment
+	 * or an identifier then does not stop its package queries.
 	 *
 	 * Whether the statement before this one came from `$wpdb` shows now:
 	 * wpdb's `last_query` holds it. Only such a statement changes what
@@ -264,7 +280,7 @@ final class Session {
 	 * @since 1.0.0
 	 *
 	 * @param string $query                 The statement.
-	 * @param bool   $cannot_read_them      Whether the statement is an update or delete without reasons.
+	 * @param bool   $cannot_read_them      Whether the statement is an update, delete, insert or upsert without reasons.
 	 * @param bool   $writes_rows           Whether the statement writes rows (an update, delete, insert or upsert).
 	 * @param bool   $sent_after_the_filter Whether wpdb sends it right after the filter, without checking its text first.
 	 */
@@ -449,7 +465,7 @@ final class Session {
 		$this->read();
 		$missing_tables = $this->queries->run(
 			function () {
-				return $this->journal->missing_tables_for( $this->lower_case_table_names );
+				return ( new Journal_Schema( $this->database, $this->journal ) )->missing_tables_for( $this->lower_case_table_names );
 			}
 		);
 		$this->checked  = true;
@@ -497,6 +513,8 @@ final class Session {
 		$this->lower_case_table_names = (int) $session['lower_case_table_names'];
 		$this->stale                  = false;
 		$this->character_set_results  = isset( $session['character_set_results'] ) ? strtolower( (string) $session['character_set_results'] ) : '';
+		$this->sql_mode               = (string) $session['sql_mode'];
+		$this->character_set_client   = strtolower( (string) $session['character_set_client'] );
 		$this->max_allowed_packet     = isset( $session['max_allowed_packet'] ) ? (int) $session['max_allowed_packet'] : 0;
 		$this->time_zone_is_utc       = self::time_zone_read_is_utc( $session );
 		if ( null === $this->database_name ) {
@@ -587,6 +605,28 @@ final class Session {
 	 */
 	public function character_set_results(): string {
 		return $this->character_set_results;
+	}
+
+	/**
+	 * The session sql_mode at the last read, '' before it.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return string
+	 */
+	public function sql_mode(): string {
+		return $this->sql_mode;
+	}
+
+	/**
+	 * The session character_set_client at the last read, lower case, '' before it.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return string
+	 */
+	public function character_set_client(): string {
+		return $this->character_set_client;
 	}
 
 	/**

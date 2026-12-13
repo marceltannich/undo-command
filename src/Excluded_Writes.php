@@ -54,10 +54,10 @@ final class Excluded_Writes {
 			return '';
 		}
 
-		if ( array() !== Journal::matching_table_names( $table, $journal_tables, $lower_case_table_names ) ) {
+		if ( array() !== Table_Details::matching_names( $table, $journal_tables, $lower_case_table_names ) ) {
 			return 'journal table';
 		}
-		if ( array() === Journal::matching_table_names( $table, array( $options_table ), $lower_case_table_names ) ) {
+		if ( array() === Table_Details::matching_names( $table, array( $options_table ), $lower_case_table_names ) ) {
 			return '';
 		}
 

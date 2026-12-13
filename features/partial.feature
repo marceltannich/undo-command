@@ -23,7 +23,7 @@ Feature: Statements this version does not record make the entry partial
       | a committed transaction      | $wpdb->query( 'START TRANSACTION' ); $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'In' WHERE option_name = 'blogname'" ); $wpdb->query( 'COMMIT' );                            | ["transaction"]                             |
       | an UPDATE with LIMIT         | $wpdb->query( "UPDATE {$wpdb->options} SET option_value = 'Limited' WHERE option_name = 'blogname' LIMIT 1" );                                                                               | ["limit"]                                   |
       | a SET statement              | $wpdb->query( 'SET NAMES utf8mb4' );                                                                                                                                                          | ["unsupported_statement"]                   |
-      | an insert of this version    | $wpdb->insert( $wpdb->options, array( 'option_name' => 'undo_test', 'option_value' => 'x', 'autoload' => 'off' ) );                                                                          | ["unsupported_statement"]                   |
+      | a multi-row insert           | $wpdb->query( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('undo_test_a', 'x', 'off'), ('undo_test_b', 'y', 'off')" );                                       | ["unsupported_statement"]                   |
       | a session SQL mode it refuses | $wpdb->query( "SET SESSION sql_mode = 'ANSI_QUOTES'" ); set_transient( 'undo_test', 'x' );                                                                                                  | ["unsupported_statement","sql_mode"]        |
 
   Scenario: A transient write next to a recorded write is counted as excluded
@@ -93,9 +93,9 @@ Feature: Statements this version does not record make the entry partial
       blogname
       """
 
-  # Observed in one run. Inserts are not recorded yet: the meta row and the
-  # revision that post update adds keep those entries partial.
-  Scenario: wp post update is partial through its revision insert and wp post delete --force is ready
+  # Observed in one run: the meta row and the revision that post update adds
+  # are recorded as inserts.
+  Scenario: wp post meta add, wp post update with its revision insert and wp post delete --force are ready
     Given a WP install
 
     When I run `wp post create --post_title=Example --post_status=publish --porcelain`
@@ -108,8 +108,8 @@ Feature: Statements this version does not record make the entry partial
     And I run `wp db query "SELECT command, status, IFNULL(partial_reasons, 'none'), row_count > 0 FROM wp_undo_entries ORDER BY id" --skip-column-names`
     Then STDOUT should be:
       """
-      post meta add {POST_ID} undo_example_key ***	partial	["unsupported_statement"]	0
-      post update {POST_ID} --post_title=Changed	partial	["unsupported_statement"]	1
+      post meta add {POST_ID} undo_example_key ***	ready	none	1
+      post update {POST_ID} --post_title=Changed	ready	none	1
       post delete {POST_ID} --force	ready	none	1
       """
 

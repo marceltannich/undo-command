@@ -1,0 +1,1 @@
+INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('count', '0', 'off') ON DUPLICATE KEY UPDATE option_id = LAST_INSERT_ID(option_id)

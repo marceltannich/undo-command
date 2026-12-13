@@ -10,6 +10,7 @@ use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Run_Checks;
 use Tannich\Undo_Command\Session;
 use Tannich\Undo_Command\Statement;
+use Tannich\Undo_Command\Statement_Router;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 require_once __DIR__ . '/stubs/fake-database.php';
@@ -338,8 +339,8 @@ final class Recorder_Test extends TestCase {
 
 	public function data_statements_and_their_reasons() {
 		return array(
-			'insert'                                 => array( "INSERT INTO wp_posts (post_title) VALUES ('x')", array( Statement::REASON_UNSUPPORTED_STATEMENT ) ),
-			'upsert'                                 => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", array( Statement::REASON_UNSUPPORTED_STATEMENT ) ),
+			'insert with a call in its values'       => array( 'INSERT INTO wp_posts (post_title) VALUES (NOW())', array( Statement::REASON_UNSUPPORTED_STATEMENT ) ),
+			'multi-row upsert'                       => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('a', 'b'), ('c', 'd') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", array( Statement::REASON_UNSUPPORTED_STATEMENT ) ),
 			'update with LIMIT keeps its own reason' => array( "UPDATE wp_posts SET post_status = 'draft' WHERE post_type = 'post' LIMIT 10", array( Statement::REASON_LIMIT ) ),
 			'schema'                                 => array( 'ALTER TABLE wp_posts ADD x int', array( Statement::REASON_SCHEMA ) ),
 			'transaction'                            => array( 'START TRANSACTION', array( Statement::REASON_TRANSACTION ) ),
@@ -351,7 +352,7 @@ final class Recorder_Test extends TestCase {
 	 * @dataProvider data_statements_and_their_reasons
 	 */
 	public function test_every_statement_that_is_not_a_read_gives_at_least_one_reason( $sql, $expected_reasons ) {
-		$this->assertSame( $expected_reasons, Recorder::statement_reasons( Statement::parse( $sql ) ) );
+		$this->assertSame( $expected_reasons, Statement_Router::statement_reasons( Statement::parse( $sql ) ) );
 	}
 
 	// The recorder against the fake database.

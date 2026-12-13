@@ -9,6 +9,7 @@ use Tannich\Undo_Command\Entry_Closer;
 use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Package_Queries;
 use Tannich\Undo_Command\Recording_Limits;
+use Tannich\Undo_Command\Retention;
 use Tannich\Undo_Command\Session;
 use Tannich\Undo_Command\Transaction_State;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
@@ -61,7 +62,8 @@ final class Entry_Closer_Test extends TestCase {
 				++$this->catch_up_calls;
 			},
 			$rows,
-			static function () {}
+			static function () {},
+			new Retention()
 		);
 		$this->rows   = $rows;
 	}
@@ -163,7 +165,8 @@ final class Entry_Closer_Test extends TestCase {
 				throw new RuntimeException( 'settle failed' );
 			},
 			$this->rows,
-			static function () {}
+			static function () {},
+			new Retention()
 		);
 
 		$closer->close();

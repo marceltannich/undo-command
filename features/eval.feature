@@ -84,3 +84,14 @@ Feature: Scripts run with wp eval and wp eval-file are recorded
       """
       undo-test-code Example --code=*** --note=visible
       """
+
+  Scenario: wp eval that adds an option is recorded with the inserted row
+    Given a WP install
+
+    When I try `wp undo enable`
+    And I run `wp eval 'add_option( "undo_example_added", "value", "", false );'`
+    And I run `wp db query "SELECT e.command, e.status, IFNULL(e.partial_reasons, 'none'), e.row_count, r.operation, r.before_data IS NULL, r.after_hash IS NOT NULL FROM wp_undo_entries e JOIN wp_undo_rows r ON r.entry_id = e.id" --skip-column-names`
+    Then STDOUT should be:
+      """
+      eval ***	ready	none	1	I	1	1
+      """

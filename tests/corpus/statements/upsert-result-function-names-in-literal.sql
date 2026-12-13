@@ -1,0 +1,1 @@
+INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('undo_example_query', 'SELECT FOUND_ROWS(), ROW_COUNT(), LAST_INSERT_ID()', 'off') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)

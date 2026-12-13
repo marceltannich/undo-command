@@ -5,6 +5,7 @@ namespace Tannich\Undo_Command\Tests\Integration;
 use ReflectionProperty;
 use Tannich\Undo_Command\Command;
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Statement;
 use WP_CLI;
 use WP_CLI\ExitException;
@@ -97,7 +98,7 @@ final class Command_Test extends WP_UnitTestCase {
 	private function fresh_rows_definition() {
 		global $wpdb;
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		$journal->install();
 		$definition = $this->show_create_table( $journal->rows_table() );
 		foreach ( array( $journal->entries_table(), $journal->rows_table() ) as $table_name ) {
@@ -150,7 +151,7 @@ final class Command_Test extends WP_UnitTestCase {
 
 		( new Command() )->enable();
 
-		$this->assertSame( array(), ( new Journal( $wpdb ) )->missing_tables() );
+		$this->assertSame( array(), ( new Journal_Schema( $wpdb ) )->missing_tables() );
 		$option_row = $this->stored_option_row();
 		$this->assertSame( '1', $option_row['option_value'] );
 		// WordPress 6.0 to 6.5 write `no`, 6.6 and later `off`.
@@ -228,7 +229,7 @@ final class Command_Test extends WP_UnitTestCase {
 
 		$command = new Command();
 		$command->enable();
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		// A plain INSERT: wpdb::insert() would cache the column lengths of
 		// this table name for the rest of the process, and a later test that
 		// creates a table with the same name and other columns would fail.
@@ -307,7 +308,7 @@ final class Command_Test extends WP_UnitTestCase {
 	public function test_enable_refuses_a_rows_table_that_differs_and_creates_nothing( $make_definition, $expected_difference ) {
 		global $wpdb;
 
-		$journal    = new Journal( $wpdb );
+		$journal    = new Journal_Schema( $wpdb );
 		$rows_table = $journal->rows_table();
 		$definition = call_user_func( $make_definition, $this->fresh_rows_definition() );
 		$definition = preg_replace( '/^CREATE TABLE `[^`]+`/', 'CREATE TABLE {TABLE}', $definition );
@@ -337,7 +338,7 @@ final class Command_Test extends WP_UnitTestCase {
 	public function test_enable_keeps_a_created_table_that_fails_verification_and_stores_no_option() {
 		global $wpdb;
 
-		$journal    = new Journal( $wpdb );
+		$journal    = new Journal_Schema( $wpdb );
 		$rows_table = $journal->rows_table();
 		// A server that substitutes another engine for InnoDB.
 		$substitute_engine = static function ( $query ) use ( $rows_table ) {
@@ -482,7 +483,7 @@ final class Command_Test extends WP_UnitTestCase {
 		$this->assertSame( 1, $exit_code );
 		$this->assertSame( "Error: wp undo needs MySQL or MariaDB through a mysqli connection. Nothing was changed.\n", $this->logger->stderr );
 		$this->assertNull( $this->stored_option_row() );
-		$journal = new Journal( $this->original_wpdb );
+		$journal = new Journal_Schema( $this->original_wpdb );
 		$this->assertSame( array( $journal->entries_table(), $journal->rows_table() ), $journal->missing_tables() );
 	}
 
@@ -606,7 +607,7 @@ final class Command_Test extends WP_UnitTestCase {
 	public function test_enable_names_what_changes_how_a_journal_table_behaves( $journal_table, $statements, $expected_difference ) {
 		global $wpdb;
 
-		$journal    = new Journal( $wpdb );
+		$journal    = new Journal_Schema( $wpdb );
 		$table_name = 'rows' === $journal_table ? $journal->rows_table() : $journal->entries_table();
 		$other_name = $wpdb->base_prefix . 'impl_child';
 		$journal->install();
@@ -631,7 +632,7 @@ final class Command_Test extends WP_UnitTestCase {
 	public function test_enable_refuses_when_the_journal_tables_cannot_be_checked_and_creates_nothing() {
 		global $wpdb;
 
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		// The table lookup fails, as it would for a user without access to
 		// information_schema or on a server error.
 		$break_table_lookup = static function ( $query ) {

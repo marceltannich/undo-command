@@ -22,10 +22,13 @@ Files marked "planned" do not exist yet.
 undo-command.php              Package bootstrap: registers the undo command and the recorder
 src/
   Command.php                 wp undo enable|disable (list|show|last|revert|prune planned)
-  Journal.php                 The only class that reads and writes the journal tables; creates and checks them
+  Journal.php                 Reads and writes entries and rows of the journal, runs the prune's queries
+  Journal_Schema.php          The journal tables' definition: creates, inspects and checks them
   Journal_Structure.php       Compares an existing journal table with its definition, without queries
   Statement.php               Classification, literal masking, WHERE and SET extraction
-  Recorder.php                Starts recording in after_wp_load, routes each statement of the query filter, settles the previous one
+  Recorder.php                Starts recording in after_wp_load, takes each statement of the query filter, settles the previous one
+  Statement_Router.php        What a statement that is not a read means: session check, exclusions, rows or reasons
+  Statement_Counts.php        The counts of the last statement from mysqli: affected rows, rows matched, errors, insert id
   Pending_Statement.php       The last statement until it is settled, and whether wpdb has sent it
   Run_Checks.php              The checks on every run, before recording starts
   Session.php                 The session check of the first write, staleness, when package queries may run
@@ -33,8 +36,10 @@ src/
   Sent_Statements.php         Which statement wpdb really sent (later filters, reads of other objects)
   Entry.php                   The entry's state and its writes: reasons, held rows, warnings
   Entry_Closer.php            The two-step close at shutdown
-  Row_Recorder.php            Checks before a before-image read, the result check, the closing checks
-  Before_Image.php            Reads rows before a write in groups bounded by bytes, keeps and writes them
+  Row_Recorder.php            Checks before a row write is recorded, the result check, the closing checks
+  Insert_Recorder.php         The key of an insert, the read of an upsert, the row an insert added
+  Insert_Keys.php             Keys of inserts and the condition of the upsert read, from the statement's literals
+  Before_Image.php            Reads rows before a write in groups bounded by bytes, keeps the entry's rows and writes them
   After_Image.php             Reads and hashes every recorded row at close, writes hashes and operations
   Key_Queries.php             The SQL of row reads: key pages, reads by key, exact key literals
   Table_Details.php           Keys, columns, triggers and foreign keys of a table, once per command
@@ -48,7 +53,7 @@ src/
   Output.php                  Sends warnings, the "Recorded as" line and --debug=undo lines to WP-CLI
   Conflicts.php               Planned: compares current rows with recorded after-images
   Restorer.php                Planned: applies an undo
-  Retention.php               Planned: pruning
+  Retention.php               When old entries are pruned: the cutoff, the batches and the caps per close
 tests/
   corpus/statements/          SQL statements and their expected classification
   phpunit/unit/               No database
@@ -65,7 +70,7 @@ features/                     Behat scenarios
 - WordPress Coding Standards, enforced by `composer phpcs`.
 - Every public method has a docblock with `@since`.
 - Every query with a dynamic value uses `$wpdb->prepare()`. Identifiers go through `Statement::quote_identifier()`.
-- Only `Journal` touches the journal tables.
+- Only the Journal classes (`Journal`, `Journal_Schema`) touch the journal tables.
 - British English in docs and output text (`behaviour`, `normalised`). No em-dashes or en-dashes anywhere: code, comments, docs, output.
 
 ## Agent setup

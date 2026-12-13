@@ -324,9 +324,23 @@ final class Entry {
 	}
 
 	/**
+	 * Whether something is due for the journal: the entry row, a reason, or held rows.
+	 *
+	 * @param bool $all_held_rows Whether every held row is due, or only a full batch of them.
+	 * @return bool
+	 */
+	private function has_unwritten( bool $all_held_rows ): bool {
+		if ( null === $this->entry_id ) {
+			return $this->has_something_to_record();
+		}
+		return count( $this->reasons ) > $this->stored_reason_count || ( $all_held_rows ? $this->rows->has_held_rows() : $this->rows->has_full_batch() );
+	}
+
+	/**
 	 * Stops recording because the size limit or the memory guard fired.
 	 *
-	 * No more before-images are read, and those still held in memory are
+	 * No more before-images are read. Rows held in memory are written as far
+	 * as the memory guard lets the journal writes run, and the rest are
 	 * dropped, so that the memory goes back to the command. Only the warning
 	 * of the limit that stopped recording prints.
 	 *
@@ -339,7 +353,9 @@ final class Entry {
 			return;
 		}
 		$this->stopped = true;
-		$dropped       = $this->rows->drop_held();
+		// Rows held so far are within the size limit; write_held() asks the memory guard before each batch.
+		$this->write_open( true );
+		$dropped = $this->rows->drop_held();
 
 		$this->output( 'debug', sprintf( 'Recording stopped at a limit, %d held rows dropped: partial (size_limit).', $dropped ) );
 		$this->add_reasons( array( Recorder::REASON_SIZE_LIMIT ) );
@@ -356,14 +372,20 @@ final class Entry {
 	}
 
 	/**
-	 * Creates the entry row, or stores new reasons, unless a transaction may be open.
+	 * Creates the entry row, stores new reasons and writes full batches of held rows, unless a transaction may be open.
 	 *
-	 * Never throws: a failure becomes a warning.
+	 * Rows are held across statements and written once they fill a batch;
+	 * with $all_held_rows every held row is written, before a statement
+	 * that may open a transaction, so that their journal writes still
+	 * commit on their own. Never throws: a failure becomes a warning.
 	 *
 	 * @since 1.0.0
+	 *
+	 * @param bool $all_held_rows Whether to write every held row, not only full batches.
 	 */
-	public function write_open() {
-		if ( $this->transactions->may_be_open() || $this->not_recorded || ! $this->has_something_to_record() || ! $this->session->package_queries_allowed() ) {
+	public function write_open( bool $all_held_rows = false ) {
+		// Called at every filter call: the cheap question first.
+		if ( ! $this->has_unwritten( $all_held_rows ) || $this->transactions->may_be_open() || $this->not_recorded || ! $this->session->package_queries_allowed() ) {
 			return;
 		}
 
@@ -388,18 +410,86 @@ final class Entry {
 			}
 		}
 
-		if ( $this->rows->has_held_rows() && ! $this->not_recorded ) {
-			try {
-				$within_memory = $this->rows->write_held( $this->entry_id );
-				$this->note_restore_error();
-				if ( ! $within_memory ) {
-					$this->stop_at_limit( Recording_Limits::MEMORY_WARNING );
-				}
-			} catch ( Throwable $journal_error ) {
-				if ( ! $this->tables_went_missing() ) {
-					$this->fail( $journal_error );
-				}
+		$this->write_held_rows( $all_held_rows );
+	}
+
+	/**
+	 * Writes every held row at close, after the closer's ROLLBACK if it sent one.
+	 *
+	 * Rows are only read and recorded while no transaction may be open, so
+	 * every held row belongs to a write that committed on its own. The
+	 * closer commits these writes with the entry's closing write.
+	 *
+	 * @since 1.0.0
+	 */
+	public function write_held_rows_at_close() {
+		if ( null !== $this->entry_id ) {
+			$this->write_held_rows( true );
+		}
+	}
+
+	/**
+	 * Writes held rows of the existing entry row; a memory stop or a failed write becomes a warning.
+	 *
+	 * @param bool $all_held_rows Whether to write every held row, not only full batches.
+	 */
+	private function write_held_rows( bool $all_held_rows ) {
+		if ( $this->not_recorded || ! ( $all_held_rows ? $this->rows->has_held_rows() : $this->rows->has_full_batch() ) ) {
+			return;
+		}
+		if ( '' !== $this->journal->insert_id_restore_error() ) {
+			// A later journal INSERT would hide the failed restore from the command's next read of LAST_INSERT_ID().
+			return;
+		}
+		try {
+			$within_memory = $this->rows->write_held( $this->entry_id, $all_held_rows );
+			$this->note_restore_error();
+			if ( ! $within_memory ) {
+				$this->stop_at_limit( Recording_Limits::MEMORY_WARNING );
 			}
+		} catch ( Throwable $journal_error ) {
+			if ( ! $this->tables_went_missing() ) {
+				$this->fail( $journal_error );
+			}
+		}
+	}
+
+	/**
+	 * Creates the entry row in the filter of an insert or upsert that will be recorded, before it is sent.
+	 *
+	 * Its row is only known once the statement has run, at the next
+	 * statement; a process killed before that still leaves a `recording`
+	 * entry. The closer deletes the entry again when the statement inserted
+	 * nothing and the entry holds nothing else.
+	 *
+	 * @since 1.0.0
+	 */
+	public function create_before_insert() {
+		if ( null === $this->entry_id && ! $this->not_recorded && ! $this->transactions->may_be_open() && $this->session->package_queries_allowed() ) {
+			$this->create();
+		}
+	}
+
+	/**
+	 * Deletes the entry row at close when it holds nothing: no row and no reason.
+	 *
+	 * Never while a transaction may be open, where the delete could be rolled back; the entry then stays `recording`.
+	 *
+	 * @since 1.0.0
+	 */
+	public function delete_if_empty() {
+		if ( null === $this->entry_id || $this->not_recorded || $this->has_something_to_record() || $this->transactions->may_be_open() ) {
+			return;
+		}
+		try {
+			$this->queries->run(
+				function () {
+					$this->journal->delete_empty_entry( $this->entry_id );
+				}
+			);
+			$this->entry_id = null;
+		} catch ( Throwable $journal_error ) {
+			$this->output( 'debug', 'The empty entry could not be deleted and stays recording: ' . self::error_text( $journal_error ) );
 		}
 	}
 
@@ -468,7 +558,7 @@ final class Entry {
 		try {
 			$missing_tables = $this->queries->run(
 				function () {
-					return $this->journal->missing_tables_for( $this->session->lower_case_table_names() );
+					return ( new Journal_Schema( $this->database, $this->journal ) )->missing_tables_for( $this->session->lower_case_table_names() );
 				}
 			);
 		} catch ( Throwable $lookup_error ) {

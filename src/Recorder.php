@@ -8,7 +8,6 @@
 namespace Tannich\Undo_Command;
 
 use InvalidArgumentException;
-use RuntimeException;
 use Throwable;
 use WP_CLI;
 
@@ -21,9 +20,8 @@ use WP_CLI;
  * The user's command always runs and exits as it would without the package:
  * every problem in here becomes a warning and a partial entry.
  *
- * Single-table updates and deletes without reasons are recorded row by row
- * (Row_Recorder); inserts and upserts still make the entry partial in this
- * version.
+ * What each statement means for the entry is Statement_Router's; rows of
+ * statements without reasons are recorded by Row_Recorder.
  *
  * @since 1.0.0
  */
@@ -91,16 +89,6 @@ final class Recorder {
 	 * @since 1.0.0
 	 */
 	const BYPASS_COMMANDS = array( 'db query', 'db import', 'db reset', 'db drop', 'db clean', 'db cli' );
-
-	/**
-	 * Statement classes that write rows.
-	 */
-	private const ROW_WRITES = array( Statement::UPDATE, Statement::DELETE, Statement::INSERT, Statement::UPSERT );
-
-	/**
-	 * Statement classes this version records row by row.
-	 */
-	private const RECORDED_ROW_BY_ROW = array( Statement::UPDATE, Statement::DELETE );
 
 	/**
 	 * How many call frames the look for the statement's wpdb object reads.
@@ -186,6 +174,13 @@ final class Recorder {
 	private $row_recorder;
 
 	/**
+	 * Decides what each statement of `$wpdb` that is not a read means for the entry.
+	 *
+	 * @var Statement_Router
+	 */
+	private $router;
+
+	/**
 	 * The last statement that was not a read, until it is settled.
 	 *
 	 * @var Pending_Statement
@@ -207,9 +202,12 @@ final class Recorder {
 	 * @param \wpdb                 $database The database connection.
 	 * @param Journal               $journal  The journal on the same connection.
 	 * @param callable|null         $output   Receives `warning`, `log` or `debug` and a message. WP-CLI's output when null.
-	 * @param Recording_Limits|null $limits   The size limit and the memory guard; only tests pass lower ones.
+	 * @param Recording_Limits|null $limits    The size limit and the memory guard; only tests pass lower ones.
+	 * @param Retention|null        $retention The prune at close; only tests pass lower caps.
+	 * @param callable|null         $counts    Reads the counts of the last statement from the connection;
+	 *                                         only tests pass one, see Statement_Counts::of_connection().
 	 */
-	public function __construct( $database, Journal $journal, $output = null, $limits = null ) {
+	public function __construct( $database, Journal $journal, $output = null, $limits = null, $retention = null, $counts = null ) {
 		$this->database     = $database;
 		$this->journal      = $journal;
 		$this->output       = null === $output ? Output::wp_cli() : $output;
@@ -221,7 +219,7 @@ final class Recorder {
 		$limits             = null === $limits ? new Recording_Limits() : $limits;
 		$rows               = new Before_Image( $database, $journal, $this->queries, $limits );
 		$this->entry        = new Entry( $database, $journal, $this->transactions, $this->session, $this->queries, $this->output, $rows );
-		$this->row_recorder = new Row_Recorder( $database, $this->queries, $this->session, $this->entry, $this->transactions, $rows, new After_Image( $journal, $this->queries, $limits, $rows ), $this->output );
+		$this->row_recorder = new Row_Recorder( $database, $this->queries, $this->session, $this->entry, $this->transactions, $rows, new After_Image( $journal, $this->queries, $limits, $rows ), $this->output, $counts );
 		$this->closer       = new Entry_Closer(
 			$database,
 			$journal,
@@ -235,8 +233,10 @@ final class Recorder {
 			$rows,
 			function ( int $entry_id ) {
 				$this->row_recorder->final_checks( $entry_id );
-			}
+			},
+			null === $retention ? new Retention() : $retention
 		);
+		$this->router       = new Statement_Router( $database, $journal, $this->session, $this->entry, $this->transactions, $this->row_recorder, $this->closer, $this->sent, $this->output );
 		$this->queries->send_deferred_reasons_to(
 			function ( array $reasons ) {
 				$this->output( 'debug', sprintf( 'A statement ran inside a package query: partial (%s).', implode( ', ', $reasons ) ) );
@@ -330,49 +330,6 @@ final class Recorder {
 		$recorder->attach();
 
 		return $recorder;
-	}
-
-	/**
-	 * The reasons a statement gives the entry in this version.
-	 *
-	 * An insert or upsert without reasons of its own gets
-	 * `unsupported_statement`: this version records only updates and
-	 * deletes row by row, and an entry without the inserted rows must never
-	 * look complete.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param Statement $statement A statement that is not a read.
-	 * @return string[]
-	 */
-	public static function statement_reasons( Statement $statement ): array {
-		$reasons = $statement->get_reasons();
-		if ( array() === $reasons && in_array( $statement->get_class(), self::ROW_WRITES, true ) && ! in_array( $statement->get_class(), self::RECORDED_ROW_BY_ROW, true ) ) {
-			return array( Statement::REASON_UNSUPPORTED_STATEMENT );
-		}
-
-		return $reasons;
-	}
-
-	/**
-	 * The reasons of a statement looked at after it ran, when no before-image can be read any more.
-	 *
-	 * A statement changed by a later filter, a write after the closer ran, or
-	 * a statement sent inside a package query: the rows have changed already,
-	 * so a row write without reasons of its own gets `unsupported_statement`.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param Statement $statement A statement that is not a read.
-	 * @return string[]
-	 */
-	public static function after_the_fact_reasons( Statement $statement ): array {
-		$reasons = $statement->get_reasons();
-		if ( array() === $reasons && in_array( $statement->get_class(), self::ROW_WRITES, true ) ) {
-			return array( Statement::REASON_UNSUPPORTED_STATEMENT );
-		}
-
-		return $reasons;
 	}
 
 	/**
@@ -490,7 +447,7 @@ final class Recorder {
 			$is_read   = Statement::READ === $statement->get_class();
 			// Read before any package query, which would turn wpdb's check on again.
 			$checked_by_wpdb = ! $is_read && Database_State::checks_text_before_sending( $this->database, $query );
-			$this->session->begin_statement( $query, self::is_recorded_row_by_row( $statement ), in_array( $statement->get_class(), self::ROW_WRITES, true ), ! $checked_by_wpdb );
+			$this->session->begin_statement( $query, Statement_Router::is_recorded_row_by_row( $statement ), in_array( $statement->get_class(), Statement_Router::ROW_WRITES, true ), ! $checked_by_wpdb );
 			$this->catch_up( $is_read ? $query : null );
 			if ( $is_read ) {
 				// Whether $wpdb sent it shows at the next filter call, without a look at the call stack.
@@ -498,16 +455,20 @@ final class Recorder {
 				return $query;
 			}
 			if ( ! $this->sent_by_own_connection() ) {
-				$this->observe_other_connection( $statement );
+				$this->router->observe_other_connection( $statement );
 				return $query;
 			}
 			$this->sent->note_statement( $query, $statement );
+			if ( ! $this->entry->is_closed() && Transaction_State::may_open( $statement, $query ) ) {
+				// Inside the transaction a journal write would wait or be rolled back with it; the held rows go now.
+				$this->entry->write_open( true );
+			}
 
 			try {
 				if ( $this->entry->is_closed() ) {
-					$this->observe_late( $statement );
+					$this->router->observe_late( $statement );
 				} elseif ( ! $this->entry->is_stopped() ) {
-					$this->observe( $statement );
+					$this->router->observe( $statement );
 				}
 			} finally {
 				// The statement runs after this filter returns; it is settled
@@ -543,7 +504,7 @@ final class Recorder {
 
 		try {
 			$this->catch_up();
-			if ( ! $this->ensure_checked() ) {
+			if ( ! $this->router->ensure_checked() ) {
 				return;
 			}
 			$this->output( 'debug', 'A wp db command that bypasses the recorder runs: partial (bypass_command).' );
@@ -649,6 +610,10 @@ final class Recorder {
 		if ( $this->pending->is_pending() ) {
 			$this->settle();
 		}
+		if ( ! $this->entry->is_closed() ) {
+			// Rows and reasons that waited for a moment when package queries may run.
+			$this->entry->write_open();
+		}
 		if ( ! $this->entry->is_stopped() && ! $this->entry->is_not_recorded() ) {
 			$this->row_recorder->run_waiting_checks();
 		}
@@ -694,11 +659,11 @@ final class Recorder {
 			return;
 		}
 
-		$this->output( 'debug', sprintf( '%s: changed by a filter after the recorder.', self::label( $statement ) ) );
+		$this->output( 'debug', sprintf( '%s: changed by a filter after the recorder.', Statement_Router::label( $statement ) ) );
 		if ( $this->entry->is_closed() ) {
-			$this->observe_late( $statement );
+			$this->router->observe_late( $statement );
 		} else {
-			$this->observe( $statement, true );
+			$this->router->observe( $statement, true );
 		}
 	}
 
@@ -720,113 +685,10 @@ final class Recorder {
 		if ( Statement::READ === $statement->get_class() ) {
 			return;
 		}
-		$this->queries->defer_reasons( self::after_the_fact_reasons( $statement ) );
+		$this->queries->defer_reasons( Statement_Router::after_the_fact_reasons( $statement ) );
 		if ( Statement::OTHER === $statement->get_class() || null !== $statement->get_transaction() ) {
 			$this->transactions->mark_unknown();
 		}
-	}
-
-	/**
-	 * Decides what one statement that is not a read means for the entry.
-	 *
-	 * @param Statement $statement     The statement.
-	 * @param bool      $after_the_fact Whether it already ran, so that no before-image can be read.
-	 */
-	private function observe( Statement $statement, bool $after_the_fact = false ) {
-		$label = self::label( $statement );
-		// An update or delete that cannot get its before-image now gets none later either.
-		$waiting_reasons = $after_the_fact || self::is_recorded_row_by_row( $statement ) ? self::after_the_fact_reasons( $statement ) : self::statement_reasons( $statement );
-
-		if ( ! $this->session->package_queries_allowed() ) {
-			$this->session->notice_connection_change();
-			if ( ! $this->session->is_checked() || $this->session->is_stale() ) {
-				// The session cannot be checked now, so nothing is excluded by text.
-				$this->output( 'debug', sprintf( '%s: partial (%s), the session check waits for the next statement.', $label, implode( ', ', $waiting_reasons ) ) );
-				$this->entry->add_reasons( $waiting_reasons );
-				return;
-			}
-		} else {
-			if ( ! $this->ensure_checked() ) {
-				return;
-			}
-			$this->session->notice_connection_change();
-			if ( $this->session->is_stale() ) {
-				$this->session->read();
-				$this->take_autocommit_news();
-			}
-		}
-
-		$session_reasons = $this->session->reasons();
-		if ( array() !== $session_reasons ) {
-			// The masking cannot be trusted, so the statement text decides nothing.
-			$this->output( 'debug', sprintf( '%s: partial (%s), statement text is not read in this session.', $label, implode( ', ', $session_reasons ) ) );
-			$this->entry->add_reasons( $session_reasons );
-			return;
-		}
-
-		$exclusion = Excluded_Writes::of_statement(
-			$statement,
-			(string) $this->database->options,
-			array( $this->journal->entries_table(), $this->journal->rows_table() ),
-			$this->session->lower_case_table_names()
-		);
-		if ( '' !== $exclusion ) {
-			$this->entry->count_excluded( 1 );
-			if ( ! $after_the_fact ) {
-				$this->sent->note_excluded();
-			}
-			$this->output( 'debug', sprintf( '%s: excluded (%s).', $label, $exclusion ) );
-			return;
-		}
-
-		if ( ! $after_the_fact && self::is_recorded_row_by_row( $statement ) ) {
-			$this->row_recorder->record( $statement );
-			return;
-		}
-
-		$this->output(
-			'debug',
-			sprintf(
-				'%s: partial (%s)%s.',
-				$label,
-				implode( ', ', $waiting_reasons ),
-				array() === $statement->get_reasons() ? ( $after_the_fact ? ', looked at after it ran' : ', not recorded by this version' ) : ''
-			)
-		);
-		$this->entry->add_reasons( $waiting_reasons );
-	}
-
-	/**
-	 * Handles a write sent through another wpdb object or none: the entry is partial, and `$wpdb`'s state stays.
-	 *
-	 * @param Statement $statement The statement, not a read.
-	 */
-	private function observe_other_connection( Statement $statement ) {
-		if ( $this->entry->is_stopped() ) {
-			return;
-		}
-		if ( $this->session->package_queries_allowed() && ! $this->ensure_checked() ) {
-			return;
-		}
-
-		$this->output( 'debug', sprintf( '%s: sent through another connection: partial (other_connection).', self::label( $statement ) ) );
-		$reasons = array( self::REASON_OTHER_CONNECTION );
-		if ( $this->entry->is_closed() ) {
-			$this->entry->add_reasons( array_merge( $reasons, array( self::REASON_RECORDING_ERROR ) ) );
-			$this->closer->register_final_close();
-			return;
-		}
-		$this->entry->add_reasons( $reasons );
-	}
-
-	/**
-	 * Whether this version records a statement row by row: an update or delete without reasons.
-	 *
-	 * @param Statement $statement The statement.
-	 * @return bool
-	 */
-	private static function is_recorded_row_by_row( Statement $statement ): bool {
-		return in_array( $statement->get_class(), self::RECORDED_ROW_BY_ROW, true ) && array() === $statement->get_reasons();
 	}
 
 	/**
@@ -847,76 +709,6 @@ final class Recorder {
 			return $frame['object'] === $this->database;
 		}
 		return false;
-	}
-
-	/**
-	 * Adds `transaction` when the last session read found autocommit off.
-	 *
-	 * Every write of the command may then still be rolled back when the connection closes.
-	 */
-	private function take_autocommit_news() {
-		if ( $this->session->take_autocommit_found_off() ) {
-			$this->output( 'debug', 'Autocommit is off in the session: partial (transaction).' );
-			$this->entry->add_reasons( array( Statement::REASON_TRANSACTION ) );
-		}
-	}
-
-	/**
-	 * Handles a write that arrives after the closer ran.
-	 *
-	 * Such a write comes from a shutdown function registered while the
-	 * shutdown queue ran, after the closer. The entry is written again with `recording_error`. Inside an open
-	 * transaction that would cost the command its transaction, so the
-	 * write waits for one more shutdown function at the end of the queue.
-	 *
-	 * @param Statement $statement The statement, before it runs.
-	 */
-	private function observe_late( Statement $statement ) {
-		if ( Statement::TRANSACTION === $statement->get_class() ) {
-			// It changes no row; its effect is applied when it is settled.
-			return;
-		}
-		$excluded_before = $this->entry->excluded_count();
-		$reasons_before  = count( $this->entry->reasons() );
-		if ( ! $this->entry->is_stopped() ) {
-			$this->observe( $statement, true );
-		}
-		if ( $this->entry->is_not_recorded() || ( $this->entry->excluded_count() > $excluded_before && count( $this->entry->reasons() ) === $reasons_before ) ) {
-			return;
-		}
-
-		$this->output( 'debug', sprintf( '%s: ran after the entry was closed: partial (recording_error).', self::label( $statement ) ) );
-		// No warning: the command's output is complete by now; the entry says it.
-		$this->entry->add_reasons( array_merge( self::after_the_fact_reasons( $statement ), array( self::REASON_RECORDING_ERROR ) ) );
-
-		if ( $this->transactions->may_be_open() || ! $this->session->package_queries_allowed() ) {
-			$this->closer->register_final_close();
-			return;
-		}
-		$this->closer->write_closed_entry();
-	}
-
-	/**
-	 * Runs the checks of the first write once: the session, then both journal tables.
-	 *
-	 * @throws RuntimeException When a query fails.
-	 * @return bool Whether this command is recorded.
-	 */
-	private function ensure_checked(): bool {
-		$first_check    = ! $this->session->is_checked();
-		$missing_tables = $this->session->check_once();
-		if ( $first_check ) {
-			// Journal writes and after-image reads stay in the entry's database.
-			$this->journal->use_database( $this->session->database_name() );
-			$this->take_autocommit_news();
-		}
-		if ( array() !== $missing_tables ) {
-			// enable creates journal tables; a CREATE TABLE in the middle of a command would commit its transaction.
-			$this->entry->mark_not_recorded();
-			$this->entry->warn_missing_table( $missing_tables[0] );
-		}
-
-		return ! $this->entry->is_not_recorded();
 	}
 
 	/**
@@ -953,15 +745,5 @@ final class Recorder {
 	 */
 	private function output( string $kind, string $message ) {
 		call_user_func( $this->output, $kind, $message );
-	}
-
-	/**
-	 * Names a statement for debug output by class and table, never by its text.
-	 *
-	 * @param Statement $statement The statement.
-	 * @return string
-	 */
-	private static function label( Statement $statement ): string {
-		return $statement->get_class() . ( null === $statement->get_table() ? '' : ' on ' . $statement->get_table() );
 	}
 }

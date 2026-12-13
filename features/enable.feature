@@ -436,6 +436,12 @@ Feature: Turn recording on and off for a site
       option update blogname After	ready	NULL	0
       """
 
+    When I run `wp db query "SELECT r.table_name, r.operation, r.before_data IS NOT NULL, r.after_hash IS NOT NULL FROM wp_undo_rows r JOIN wp_undo_entries e ON e.id = r.entry_id" --skip-column-names`
+    Then STDOUT should be:
+      """
+      wp_options	U	1	1
+      """
+
   Scenario: wp undo disable --yes and wp undo enable are not recorded
     Given a WP install
 

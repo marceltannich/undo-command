@@ -104,6 +104,13 @@ final class Fake_Database {
 
 	public $errors_suppressed = false;
 
+	/**
+	 * Called with each get_col() query that the fake does not answer itself; returns the column, or null for none.
+	 *
+	 * @var callable|null
+	 */
+	public $column_results = null;
+
 	private $next_insert_id = 1;
 
 	public function prepare( $query, ...$args ) {
@@ -174,6 +181,10 @@ final class Fake_Database {
 					}
 				)
 			);
+		}
+		if ( null !== $this->column_results ) {
+			$column = call_user_func( $this->column_results, $query );
+			return null === $column ? array() : $column;
 		}
 		return array();
 	}
@@ -247,8 +258,8 @@ final class Fake_Database {
 	}
 
 	/**
-	 * Adds a table. $columns maps names to `int` for an integer column or a
-	 * character set; $rows are rows as wpdb returns them, in key order.
+	 * Adds a table. $columns maps names to `int` for an integer column, `auto`
+	 * for an AUTO_INCREMENT integer column, or a character set; $rows are rows as wpdb returns them, in key order.
 	 */
 	public function add_table( $table_name, array $columns, array $primary_key, array $rows = array(), array $triggers = array(), array $cascades = array() ) {
 		$this->tables[ $table_name ] = array(
@@ -275,13 +286,16 @@ final class Fake_Database {
 					continue;
 				}
 				foreach ( $table['columns'] as $column_name => $kind ) {
-					$rows[] = array(
+					$is_integer = 'int' === $kind || 'auto' === $kind;
+					$rows[]     = array(
 						'table_name'     => $table_name,
 						'column_name'    => $column_name,
-						'character_set'  => 'int' === $kind ? null : $kind,
-						'collation_name' => 'int' === $kind ? null : $kind . '_general_ci',
-						'data_type'      => 'int' === $kind ? 'bigint' : 'varchar',
-						'extra'          => '',
+						'character_set'  => $is_integer ? null : $kind,
+						'collation_name' => $is_integer ? null : $kind . '_general_ci',
+						'data_type'      => $is_integer ? 'bigint' : 'varchar',
+						'column_type'    => $is_integer ? 'bigint unsigned' : 'varchar(191)',
+						'max_length'     => $is_integer ? null : '191',
+						'extra'          => 'auto' === $kind ? 'auto_increment' : '',
 					);
 				}
 			}
@@ -296,6 +310,7 @@ final class Fake_Database {
 					'Non_unique'   => '0',
 					'Seq_in_index' => (string) ( $position + 1 ),
 					'Column_name'  => $column_name,
+					'Sub_part'     => null,
 				);
 			}
 			return $rows;

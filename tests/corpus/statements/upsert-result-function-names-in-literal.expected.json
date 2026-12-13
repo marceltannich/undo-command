@@ -1,0 +1,19 @@
+{
+	"source": "hand-written",
+	"class": "upsert",
+	"table": "wp_options",
+	"columns": [
+		"option_name",
+		"option_value",
+		"autoload"
+	],
+	"values": [
+		"undo_example_query",
+		"SELECT FOUND_ROWS(), ROW_COUNT(), LAST_INSERT_ID()",
+		"off"
+	],
+	"set_columns": [
+		"option_value"
+	],
+	"reasons": []
+}

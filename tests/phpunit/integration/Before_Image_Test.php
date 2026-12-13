@@ -3,6 +3,7 @@
 namespace Tannich\Undo_Command\Tests\Integration;
 
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Row_Image;
 use Tannich\Undo_Command\Statement;
 
@@ -177,6 +178,31 @@ final class Before_Image_Test extends Recording_Test_Case {
 		$this->assertSame( 600, count( array_unique( array_column( $rows, 'pk_json' ) ) ) );
 	}
 
+	/**
+	 * wpdb keeps every read's rows as objects in `last_result`. Left there, the rows of a fetch stay in memory
+	 * next to their before-images until the command's statement runs, and the memory guard counts them twice.
+	 */
+	public function test_a_row_read_leaves_no_copy_of_its_rows_in_wpdb() {
+		global $wpdb;
+		$table_name = $this->create_numbered_table( 'no_copy', 3 );
+		$recorder   = $this->started_recorder();
+		$seen       = null;
+		$this->add_filter_after_the_recorder(
+			function ( $query ) use ( &$seen, $table_name ) {
+				if ( 0 === strpos( $query, "UPDATE {$table_name}" ) ) {
+					$seen = $GLOBALS['wpdb']->last_result;
+				}
+				return $query;
+			}
+		);
+
+		$wpdb->query( "UPDATE {$table_name} SET v = 'changed'" );
+		$recorder->close();
+
+		$this->assertSame( array(), $seen );
+		$this->assertCount( 3, $this->journal_rows( $this->only_entry()['id'] ) );
+	}
+
 	public function test_journal_writes_are_split_at_four_megabytes() {
 		global $wpdb;
 		$table_name = $this->create_table( 'big', 'id int NOT NULL, v longblob NULL, PRIMARY KEY (id)' );
@@ -188,11 +214,12 @@ final class Before_Image_Test extends Recording_Test_Case {
 		$recorder = $this->started_recorder();
 		$inserts  = $this->count_queries_starting_with(
 			'INSERT INTO ' . Statement::quote_identifier( DB_NAME ) . '.' . Statement::quote_identifier( $journal->rows_table() ),
-			function () use ( $wpdb, $table_name ) {
+			function () use ( $wpdb, $table_name, $recorder ) {
 				$wpdb->query( "UPDATE {$table_name} SET v = NULL" );
+				// A batch that is not full is written by the closer.
+				$recorder->close();
 			}
 		);
-		$recorder->close();
 
 		$this->assertSame( 2, $inserts );
 		$this->assertCount( 3, $this->journal_rows( $this->only_entry()['id'] ) );
@@ -489,7 +516,7 @@ final class Before_Image_Test extends Recording_Test_Case {
 		);
 	}
 
-	public function test_a_delete_then_a_re_insert_of_the_same_key_gives_u_and_the_insert_makes_the_entry_partial() {
+	public function test_a_delete_then_a_re_insert_of_the_same_key_gives_u_with_the_whole_first_row_and_is_ready() {
 		global $wpdb;
 		$table_name = $this->create_numbered_table( 'di', 1 );
 
@@ -499,9 +526,18 @@ final class Before_Image_Test extends Recording_Test_Case {
 		$recorder->close();
 
 		$entry = $this->only_entry();
-		$this->assertSame( array( 'unsupported_statement' ), $this->reasons_of( $entry ) );
+		$this->assertSame( array(), $this->reasons_of( $entry ) );
+		$this->assertSame( Journal::STATUS_READY, $entry['status'] );
 		$rows = $this->journal_rows( $entry['id'] );
+		$this->assertCount( 1, $rows );
 		$this->assertSame( 'U', $rows[0]['operation'] );
+		$this->assertSame(
+			array(
+				'id' => '1',
+				'v'  => 'value 1',
+			),
+			$rows[0]['before']
+		);
 		$this->assertSame( Row_Image::after_hash( $this->rows_of( $table_name )[0] ), $rows[0]['after_hash'] );
 	}
 
@@ -723,7 +759,7 @@ final class Before_Image_Test extends Recording_Test_Case {
 
 	public function test_a_journal_created_in_latin1_keeps_keys_and_table_names_that_latin1_cannot_hold() {
 		global $wpdb;
-		$journal = new Journal( $wpdb );
+		$journal = new Journal_Schema( $wpdb );
 		foreach ( array( $journal->entries_table(), $journal->rows_table() ) as $journal_table ) {
 			$wpdb->query( 'DROP TABLE IF EXISTS ' . Statement::quote_identifier( $journal_table ) );
 		}

@@ -4,6 +4,7 @@ namespace Tannich\Undo_Command\Tests\Integration;
 
 use Tannich\Undo_Command\Command;
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Recording_Limits;
 use Tannich\Undo_Command\Statement;
@@ -48,7 +49,7 @@ abstract class Recording_Test_Case extends WP_UnitTestCase {
 
 		self::forget_passed_bypass_hooks();
 		$this->session_before = $wpdb->get_row( 'SELECT @@SESSION.sql_mode AS sql_mode', ARRAY_A );
-		( new Journal( $wpdb ) )->install();
+		( new Journal_Schema( $wpdb ) )->install();
 		$this->output = array();
 	}
 

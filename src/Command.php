@@ -70,16 +70,16 @@ class Command {
 		// without a journal to record into. Whatever fails here, the option
 		// stays as it was: removing it would turn recording off without the
 		// user asking for it.
-		$journal          = new Journal( $wpdb );
-		$table_name_error = $journal->table_name_error();
+		$schema           = new Journal_Schema( $wpdb );
+		$table_name_error = $schema->table_name_error();
 		if ( '' !== $table_name_error ) {
 			WP_CLI::error( $table_name_error . ' Nothing was changed.' );
 		}
-		$journal->install();
-		if ( '' !== $journal->check_error() ) {
-			WP_CLI::error( $journal->check_error() . '. Nothing was changed.' );
+		$schema->install();
+		if ( '' !== $schema->check_error() ) {
+			WP_CLI::error( $schema->check_error() . '. Nothing was changed.' );
 		}
-		$mismatch = $journal->mismatch();
+		$mismatch = $schema->mismatch();
 		if ( array() !== $mismatch ) {
 			WP_CLI::error(
 				sprintf(
@@ -89,9 +89,9 @@ class Command {
 				)
 			);
 		}
-		if ( '' !== $journal->install_error() ) {
+		if ( '' !== $schema->install_error() ) {
 			// Not "Nothing was changed": a table may have been created.
-			WP_CLI::error( sprintf( 'Could not create the journal tables: %s. The recording setting was left as it was.', $journal->install_error() ) );
+			WP_CLI::error( sprintf( 'Could not create the journal tables: %s. The recording setting was left as it was.', $schema->install_error() ) );
 		}
 
 		if ( $was_on ) {
@@ -119,7 +119,7 @@ class Command {
 	/**
 	 * Turns recording off for the current site.
 	 *
-	 * The journal tables and their entries are kept.
+	 * The journal tables and their entries are kept. While recording is off, old entries are not deleted; drop the two journal tables to remove them.
 	 *
 	 * ## OPTIONS
 	 *

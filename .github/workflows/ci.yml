@@ -158,8 +158,23 @@ jobs:
     name: Benchmark
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    # No database service yet: the placeholder measures nothing. The MySQL 8.0
-    # service comes with the first benchmark.
+    # The benchmark creates its own site in its own database on this server.
+    services:
+      database:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      WP_CLI_TEST_DBHOST: 127.0.0.1:3306
+      WP_CLI_TEST_DBUSER: root
+      WP_CLI_TEST_DBPASS: root
     steps:
       - uses: actions/checkout@v4
 
@@ -168,6 +183,7 @@ jobs:
           php-version: '8.3'
           coverage: none
           tools: composer:v2
+          ini-values: memory_limit=512M
 
       - name: Install dependencies
         run: composer update --no-interaction --no-progress

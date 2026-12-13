@@ -119,6 +119,20 @@ final class Entry_Closer {
 	private $reported = false;
 
 	/**
+	 * Deletes old entries after the closing write.
+	 *
+	 * @var Retention
+	 */
+	private $retention;
+
+	/**
+	 * Whether this process pruned already.
+	 *
+	 * @var bool
+	 */
+	private $pruned = false;
+
+	/**
 	 * Whether the entry row was created inside a transaction that may still be rolled back.
 	 *
 	 * @var bool
@@ -140,8 +154,10 @@ final class Entry_Closer {
 	 * @param Before_Image      $rows         The before-images of the command.
 	 * @param callable          $final_checks Reads after-images and runs the checks of the closing step, given the
 	 *                                        entry id; called after the last ROLLBACK, before the closing write.
+	 * @param Retention         $retention    Deletes old entries after the closing write.
 	 */
-	public function __construct( $database, Journal $journal, Entry $entry, Transaction_State $transactions, Package_Queries $queries, callable $output, callable $catch_up, Before_Image $rows, callable $final_checks ) {
+	public function __construct( $database, Journal $journal, Entry $entry, Transaction_State $transactions, Package_Queries $queries, callable $output, callable $catch_up, Before_Image $rows, callable $final_checks, Retention $retention ) {
+		$this->retention    = $retention;
 		$this->rows         = $rows;
 		$this->final_checks = $final_checks;
 		$this->database     = $database;
@@ -288,22 +304,34 @@ final class Entry_Closer {
 	 * because `SET autocommit = 0` outlives the ROLLBACK. If the ROLLBACK
 	 * fails, nothing is written: the entry keeps status `recording`.
 	 *
+	 * Once the closing write is committed, and only when no transaction
+	 * may be open and autocommit is on, old entries are pruned, once per
+	 * process.
+	 *
 	 * @since 1.0.0
 	 */
 	public function write_closed_entry() {
-		if ( $this->entry->is_not_recorded() || ! $this->entry->has_something_to_record() ) {
+		if ( $this->entry->is_not_recorded() ) {
+			return;
+		}
+		if ( ! $this->entry->has_something_to_record() ) {
+			// An entry created before an insert that then inserted nothing.
+			$this->entry->delete_if_empty();
 			return;
 		}
 
 		try {
-			$roll_back = $this->transactions->may_be_open() || $this->autocommit_is_off();
+			$transaction_seen = $this->transactions->may_be_open();
+			$roll_back        = $transaction_seen || $this->autocommit_is_off();
 			if ( $roll_back ) {
 				$this->queries->run_fixed( 'ROLLBACK' );
 				$this->transactions->note_rollback();
-				// Rows still held belong to writes the ROLLBACK took back, as the connection's end would.
-				$dropped = $this->rows->drop_held();
-				if ( $dropped > 0 ) {
-					$this->output( 'debug', sprintf( '%d held rows dropped: their writes were not committed.', $dropped ) );
+				if ( ! $transaction_seen ) {
+					// Autocommit was turned off past the filter: the held rows may belong to writes the ROLLBACK took back,
+					// and journal rows written since then went with it. The entry cannot be complete.
+					$dropped = $this->rows->drop_held();
+					$this->output( 'debug', sprintf( 'Autocommit was off at close without a transaction the recorder saw, %d held rows dropped: partial (transaction).', $dropped ) );
+					$this->entry->add_reasons( array( Statement::REASON_TRANSACTION ) );
 				}
 				if ( $this->entry_created_in_transaction && ! $this->queries->run(
 					function () {
@@ -324,6 +352,8 @@ final class Entry_Closer {
 			return;
 		}
 
+		// Held rows belong to writes made while no transaction could be open, which committed on their own.
+		$this->entry->write_held_rows_at_close();
 		// After the last ROLLBACK, so that the after-images describe what stays.
 		call_user_func( $this->final_checks, $this->entry->id() );
 		$reasons = $this->entry->reasons();
@@ -355,6 +385,34 @@ final class Entry_Closer {
 					? sprintf( 'Recorded as undo entry %d.', $this->entry->id() )
 					: sprintf( 'Recorded as undo entry %d (partial: %s).', $this->entry->id(), implode( ', ', $reasons ) )
 			);
+		}
+		if ( ! $roll_back ) {
+			// A transaction may be open or autocommit off whenever a ROLLBACK was needed: then a later command prunes.
+			$this->prune();
+		}
+	}
+
+	/**
+	 * Deletes entries older than 30 days, once per process; a failure stops it and prints the warning once.
+	 *
+	 * The entry is closed already, so a failure changes neither the entry nor the exit code.
+	 */
+	private function prune() {
+		if ( $this->pruned ) {
+			return;
+		}
+		$this->pruned = true;
+		try {
+			$deleted = $this->queries->run(
+				function () {
+					return $this->retention->prune( $this->journal, time() );
+				}
+			);
+			if ( $deleted['entries'] > 0 || $deleted['rows'] > 0 ) {
+				$this->output( 'debug', sprintf( 'Deleted %d entries and %d rows older than %d days.', $deleted['entries'], $deleted['rows'], Retention::DAYS ) );
+			}
+		} catch ( Throwable $prune_error ) {
+			$this->entry->warn_once( 'prune', sprintf( Retention::FAILURE_WARNING, (int) $prune_error->getCode() ) );
 		}
 	}
 

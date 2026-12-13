@@ -1,6 +1,6 @@
 <?php
 /**
- * Recording the rows of single-table updates and deletes.
+ * Recording the rows of single-table updates, deletes, inserts and upserts.
  *
  * @package Tannich\Undo_Command
  */
@@ -12,16 +12,18 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Decides whether an update or delete without reasons gets a before-image,
- * reads it, checks the statement's result, and runs the checks of the
- * closing step.
+ * Decides whether a row write without reasons is recorded row by row, reads
+ * the before-image of an update or delete, checks the statement's result,
+ * and runs the checks of the closing step. Inserts and upserts pass the same
+ * checks and are handed to Insert_Recorder.
  *
  * Before the read: the transaction state is known, the connection still
- * uses the entry's database, the table's details give no reason, the `SET`
- * names no primary key column and no column `SELECT *` leaves out, and the
- * results character set loses nothing. After the statement: its counts from
- * mysqli are compared with the rows the read found (docs/design.md "Checking
- * the result"). At close: after-images and the `cron` check.
+ * uses the entry's database, the table's details give no reason for the
+ * statement's events, the `SET` or `ON DUPLICATE KEY UPDATE` names no
+ * primary key column and no column `SELECT *` leaves out, and the results
+ * character set loses nothing. After the statement: its counts from mysqli
+ * are compared with the rows the read found (docs/design.md "Checking the
+ * result"). At close: after-images and the `cron` check.
  *
  * @since 1.0.0
  */
@@ -40,6 +42,16 @@ final class Row_Recorder {
 	 * of them comes back as the other, and swe7 has bytes Unicode lacks.
 	 */
 	private const ROUND_TRIP_CHARACTER_SETS = array( 'utf8mb4', 'utf8mb3', 'latin1', 'ascii', 'binary' );
+
+	/**
+	 * The events whose triggers and foreign key actions each statement class can fire. An upsert may insert or update.
+	 */
+	private const EVENTS = array(
+		Statement::UPDATE => array( 'UPDATE' ),
+		Statement::DELETE => array( 'DELETE' ),
+		Statement::INSERT => array( 'INSERT' ),
+		Statement::UPSERT => array( 'INSERT', 'UPDATE' ),
+	);
 
 	/**
 	 * The database connection.
@@ -98,6 +110,20 @@ final class Row_Recorder {
 	private $tables;
 
 	/**
+	 * Records the rows of inserts and upserts.
+	 *
+	 * @var Insert_Recorder
+	 */
+	private $inserts;
+
+	/**
+	 * Reads the counts of the last statement, see Statement_Counts::of_connection().
+	 *
+	 * @var callable
+	 */
+	private $read_counts;
+
+	/**
 	 * Receives `debug` and a message.
 	 *
 	 * @var callable
@@ -145,8 +171,10 @@ final class Row_Recorder {
 	 * @param Before_Image      $rows         The before-images.
 	 * @param After_Image       $after_images The after-images, read at close.
 	 * @param callable          $output       Receives `debug` and a message.
+	 * @param callable|null     $read_counts  Reads the counts of the last statement from the connection;
+	 *                                        Statement_Counts::of_connection() when null. Only tests pass one.
 	 */
-	public function __construct( $database, Package_Queries $queries, Session $session, Entry $entry, Transaction_State $transactions, Before_Image $rows, After_Image $after_images, callable $output ) {
+	public function __construct( $database, Package_Queries $queries, Session $session, Entry $entry, Transaction_State $transactions, Before_Image $rows, After_Image $after_images, callable $output, $read_counts = null ) {
 		$this->database     = $database;
 		$this->queries      = $queries;
 		$this->session      = $session;
@@ -156,17 +184,19 @@ final class Row_Recorder {
 		$this->after_images = $after_images;
 		$this->tables       = new Table_Details( $database, $queries );
 		$this->output       = $output;
+		$this->inserts      = new Insert_Recorder( $database, $session, $entry, $rows, $output );
+		$this->read_counts  = null === $read_counts ? array( Statement_Counts::class, 'of_connection' ) : $read_counts;
 	}
 
 	/**
-	 * Records the rows an update or delete without reasons is about to change.
+	 * Records the rows a row write without reasons is about to change.
 	 *
 	 * Called in the statement's own filter, after the session check and the
 	 * exclusions. Every problem becomes a reason; nothing stops the statement.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param Statement $statement An update or delete without reasons.
+	 * @param Statement $statement An update, delete, insert or upsert without reasons.
 	 * @throws RuntimeException When a read or journal write fails, which stops recording.
 	 */
 	public function record( Statement $statement ) {
@@ -199,8 +229,7 @@ final class Row_Recorder {
 			return;
 		}
 
-		$event  = Statement::UPDATE === $statement->get_class() ? 'UPDATE' : 'DELETE';
-		$reason = Table_Details::reason_for( $details, $event );
+		$reason = Table_Details::reason_for( $details, self::EVENTS[ $statement->get_class() ] );
 		if ( '' !== $reason ) {
 			$why = Table_Details::unsupported_because( $details );
 			$this->give( $label, array( $reason ), Statement::REASON_UNSUPPORTED_STATEMENT === $reason && '' !== $why ? $why : 'from the table details' );
@@ -210,7 +239,7 @@ final class Row_Recorder {
 			$this->give( $label, array( Statement::REASON_UNSUPPORTED_STATEMENT ), 'a TIMESTAMP column prints in a session time zone other than UTC' );
 			return;
 		}
-		if ( Statement::UPDATE === $statement->get_class() && ! self::set_columns_are_recordable( $statement, $details ) ) {
+		if ( ( Statement::UPDATE === $statement->get_class() || Statement::UPSERT === $statement->get_class() ) && ! self::set_columns_are_recordable( $statement, $details ) ) {
 			$this->give( $label, array( Statement::REASON_UNSUPPORTED_STATEMENT ), 'the SET names a primary key column or a column SELECT * leaves out' );
 			return;
 		}
@@ -220,6 +249,24 @@ final class Row_Recorder {
 		}
 
 		$this->rows->use_session( $this->session->character_set_results(), $this->session->max_allowed_packet() );
+		if ( Statement::INSERT === $statement->get_class() || Statement::UPSERT === $statement->get_class() ) {
+			$prepared = $this->inserts->record( $statement, $details, $label );
+			if ( null !== $prepared ) {
+				$this->entry->create_before_insert();
+				$this->pending_check = array_merge(
+					$prepared,
+					array(
+						'class'      => $statement->get_class(),
+						'details'    => $details,
+						'connection' => $this->connection_id(),
+						'sql_mode'   => $this->sql_mode_changes,
+						'counts'     => null,
+					)
+				);
+			}
+			return;
+		}
+
 		$result = $this->rows->read(
 			$statement->get_where(),
 			Statement::quote_identifier( (string) $statement->get_table() ),
@@ -277,7 +324,7 @@ final class Row_Recorder {
 	 * @return bool
 	 */
 	private function excludes_option_rows( Statement $statement, array $details ): bool {
-		if ( array() === Journal::matching_table_names( $details['name'], array( (string) $this->database->options ), $this->session->lower_case_table_names() ) ) {
+		if ( array() === Table_Details::matching_names( $details['name'], array( (string) $this->database->options ), $this->session->lower_case_table_names() ) ) {
 			return false;
 		}
 		$set_columns = array_map( 'strtolower', $statement->get_set_columns() );
@@ -295,22 +342,12 @@ final class Row_Recorder {
 		if ( null === $this->pending_check || null !== $this->pending_check['counts'] ) {
 			return;
 		}
-		$connection = isset( $this->database->dbh ) ? $this->database->dbh : null;
-		// phpcs:ignore WordPress.DB.RestrictedClasses.mysql__mysqli -- Reads the result of the command's own statement, opens no connection.
-		if ( ! ( $connection instanceof \mysqli ) ) {
+		$counts = call_user_func( $this->read_counts, $this->database );
+		if ( null === $counts ) {
 			$this->pending_check = null;
 			return;
 		}
-
-		$this->pending_check['counts'] = array(
-			// phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_info -- "Rows matched" of an UPDATE, which affected rows do not tell.
-			'matched'    => self::rows_matched( (string) mysqli_info( $connection ) ),
-			// phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_affected_rows -- wpdb sets rows_affected only for statements that start with the keyword.
-			'affected'   => (int) mysqli_affected_rows( $connection ),
-			// phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_errno -- wpdb has cleared its own copy by now.
-			'errno'      => (int) mysqli_errno( $connection ),
-			'connection' => spl_object_id( $connection ),
-		);
+		$this->pending_check['counts'] = $counts;
 	}
 
 	/**
@@ -325,7 +362,7 @@ final class Row_Recorder {
 	 * @return int|null Null when the text holds no number.
 	 */
 	public static function rows_matched( string $info ) {
-		return 1 === preg_match( '/[0-9]+/', $info, $matched ) ? (int) $matched[0] : null;
+		return Statement_Counts::rows_matched( $info );
 	}
 
 	/**
@@ -357,6 +394,10 @@ final class Row_Recorder {
 		}
 		if ( 0 !== $counts['errno'] ) {
 			$this->debug( sprintf( '%s: the statement failed, its result is not checked.', $label ) );
+			return;
+		}
+		if ( Statement::INSERT === $check['class'] || Statement::UPSERT === $check['class'] ) {
+			$this->inserts->settle( $check, $label );
 			return;
 		}
 		if ( Statement::UPDATE === $check['class'] ) {
@@ -441,9 +482,9 @@ final class Row_Recorder {
 				if ( $outcome['not_fetched'] > 0 ) {
 					$this->give( 'close', array( Recorder::REASON_ROWS_MISMATCH ), sprintf( '%d rows found by key were not returned by the row read', $outcome['not_fetched'] ) );
 				}
-				if ( $outcome['gone_after_updates'] > 0 && array() === $this->entry->reasons() ) {
-					// An UPDATE never deletes a row; whatever did was not seen.
-					$this->give( 'close', array( Recorder::REASON_ROWS_MISMATCH ), sprintf( '%d rows that only updates touched are gone', $outcome['gone_after_updates'] ) );
+				if ( $outcome['gone_unseen'] > 0 && array() === $this->entry->reasons() ) {
+					// An UPDATE, INSERT or upsert never deletes a row; whatever did was not seen.
+					$this->give( 'close', array( Recorder::REASON_ROWS_MISMATCH ), sprintf( '%d rows that no recorded delete found are gone', $outcome['gone_unseen'] ) );
 				}
 				if ( '' !== $outcome['stopped'] ) {
 					$this->give( 'close', array( Recorder::REASON_SIZE_LIMIT ), 'the memory guard stopped the after-images' );
@@ -491,7 +532,7 @@ final class Row_Recorder {
 	}
 
 	/**
-	 * Whether the `SET` of an update names no primary key column and no column `SELECT *` leaves out.
+	 * Whether the `SET` of an update or the `ON DUPLICATE KEY UPDATE` of an upsert names no primary key column and no column `SELECT *` leaves out.
 	 *
 	 * Column names compare without regard to case, as the server does.
 	 *

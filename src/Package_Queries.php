@@ -145,6 +145,10 @@ final class Package_Queries {
 				$this->forget_own_errors( (int) $error_count );
 			}
 			$this->database->suppress_errors( $were_suppressed );
+			if ( $this->sent_count !== $sent_before ) {
+				// wpdb keeps the last result as objects; a fetch of wide rows would stay in memory next to its before-images.
+				$this->database->flush();
+			}
 			Database_State::restore( $this->database, $saved_state );
 			$this->running = $was_running;
 			if ( ! $was_running ) {
