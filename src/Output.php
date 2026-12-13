@@ -81,4 +81,21 @@ final class Output {
 
 		return false;
 	}
+
+	/**
+	 * Text from the journal made safe to print on a terminal.
+	 *
+	 * Bytes that are not UTF-8 become U+FFFD. Control characters (C0, DEL and
+	 * C1), zero-width characters, bidirectional overrides and isolates, and
+	 * the byte order mark become `?`, so that a table name, command line or
+	 * status cannot move the cursor, hide a line or show its text reordered.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $text The text.
+	 * @return string
+	 */
+	public static function printable( string $text ): string {
+		return (string) preg_replace( '/[\x{00}-\x{1F}\x{7F}-\x{9F}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u', '?', Command_Line::valid_utf8( $text ) );
+	}
 }

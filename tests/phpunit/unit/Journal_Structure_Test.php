@@ -51,6 +51,9 @@ final class Journal_Structure_Test extends TestCase {
 			self::key_part( 'PRIMARY', 0, 1, 'id' ),
 			self::key_part( 'entry_seq', 1, 1, 'entry_id' ),
 			self::key_part( 'entry_seq', 1, 2, 'seq' ),
+			self::key_part( 'pk_table', 1, 1, 'pk_json' ),
+			self::key_part( 'pk_table', 1, 2, 'table_name' ),
+			self::key_part( 'pk_table', 1, 3, 'entry_id' ),
 		);
 	}
 
@@ -280,6 +283,13 @@ final class Journal_Structure_Test extends TestCase {
 				$rows_columns,
 				array_slice( $rows_keys, 0, 1 ),
 				'missing key entry_seq',
+			),
+			'missing key pk_table'                => array(
+				'undo_rows',
+				self::BASE_TABLE,
+				$rows_columns,
+				array_slice( $rows_keys, 0, 3 ),
+				'missing key pk_table',
 			),
 			'key with other columns'              => array(
 				'undo_rows',

@@ -25,7 +25,7 @@ Feature: Commands that insert rows are recorded row by row
       """
       <?php
       global $wpdb;
-      $journal  = new Tannich\Undo_Command\Journal( $wpdb );
+      $journal  = new Tannich\Undo_Command\Journal_Reader( $wpdb, new Tannich\Undo_Command\Journal( $wpdb ) );
       $entry_id = (int) $wpdb->get_var( "SELECT MAX(id) FROM {$wpdb->prefix}undo_entries" );
       $option   = $wpdb->get_var( "SELECT option_id FROM {$wpdb->options} WHERE option_name = 'undo_example_new'" );
       foreach ( $journal->rows_of_entry( $entry_id ) as $row ) {

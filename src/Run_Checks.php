@@ -11,9 +11,8 @@ namespace Tannich\Undo_Command;
  * Decides whether a command is recorded, without any query.
  *
  * See docs/design.md "Checks on every run": the option holds exactly `1`,
- * `WP_CLI_UNDO` is not `0`, the command is not `wp undo enable` or
- * `wp undo disable`, and the site passes the refusal checks of
- * `wp undo enable`.
+ * `WP_CLI_UNDO` is not `0`, the command is not a `wp undo` subcommand,
+ * and the site passes the refusal checks of `wp undo enable`.
  *
  * @since 1.0.0
  */
@@ -51,7 +50,10 @@ final class Run_Checks {
 			return $not_recorded( 'Recording is skipped: WP_CLI_UNDO is 0.' );
 		}
 
-		if ( isset( $arguments[0], $arguments[1] ) && 'undo' === $arguments[0] && in_array( $arguments[1], array( 'enable', 'disable' ), true ) ) {
+		// No wp undo subcommand is recorded: enable may repair a missing journal
+		// table, and a revert writes in its own transaction, which would always
+		// give a partial entry that could never be undone.
+		if ( isset( $arguments[0], $arguments[1] ) && 'undo' === $arguments[0] ) {
 			return $not_recorded( sprintf( 'wp undo %s is not recorded.', $arguments[1] ) );
 		}
 

@@ -25,4 +25,35 @@ final class Output_Test extends TestCase {
 	public function test_the_recorded_line_needs_a_positive_answer( $shell_pipe, $posix_isatty, $stream_isatty, $expected ) {
 		$this->assertSame( $expected, Output::is_terminal( $shell_pipe, $posix_isatty, $stream_isatty ) );
 	}
+
+	public function data_characters_that_change_how_a_line_reads() {
+		return array(
+			'C0 escape'                 => array( "\x1B[2J" ),
+			'delete'                    => array( "\x7F" ),
+			'C1 control sequence intro' => array( "\u{9B}" ),
+			'C1 next line'              => array( "\u{85}" ),
+			'zero-width space'          => array( "\u{200B}" ),
+			'right-to-left mark'        => array( "\u{200F}" ),
+			'left-to-right embedding'   => array( "\u{202A}" ),
+			'right-to-left override'    => array( "\u{202E}" ),
+			'left-to-right isolate'     => array( "\u{2066}" ),
+			'pop directional isolate'   => array( "\u{2069}" ),
+			'byte order mark'           => array( "\u{FEFF}" ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_characters_that_change_how_a_line_reads
+	 */
+	public function test_printable_replaces_characters_that_change_how_a_line_reads( $character ) {
+		$printed = Output::printable( 'wp_' . $character . 'options' );
+
+		$this->assertStringStartsWith( 'wp_?', $printed );
+		$this->assertStringEndsWith( 'options', $printed );
+		$this->assertStringNotContainsString( $character, $printed );
+	}
+
+	public function test_printable_keeps_letters_outside_ascii() {
+		$this->assertSame( 'wp_ölçü_日本', Output::printable( 'wp_ölçü_日本' ) );
+	}
 }

@@ -137,7 +137,7 @@ final class Command_Test extends TestCase {
 		);
 	}
 
-	public function test_subcommands_are_exactly_enable_and_disable() {
+	public function test_subcommands_are_enable_disable_list_show_revert_and_last() {
 		$subcommands = array();
 		foreach ( ( new ReflectionClass( Command::class ) )->getMethods( ReflectionMethod::IS_PUBLIC ) as $method ) {
 			// The rule WP-CLI's CommandFactory uses to turn methods into subcommands.
@@ -147,28 +147,47 @@ final class Command_Test extends TestCase {
 		}
 		sort( $subcommands );
 
-		$this->assertSame( array( 'disable', 'enable' ), $subcommands );
+		$this->assertSame( array( 'disable', 'enable', 'last', 'list_', 'revert', 'show' ), $subcommands );
 	}
 
-	public function test_class_docblock_says_this_version_cannot_undo_anything_yet() {
+	public function test_list_is_registered_under_its_own_name() {
+		$doc_comment = ( new ReflectionMethod( Command::class, 'list_' ) )->getDocComment();
+
+		$this->assertStringContainsString( "\n\t * @subcommand list\n", $doc_comment );
+	}
+
+	public function test_class_docblock_says_what_the_command_does_and_no_longer_that_it_cannot_undo() {
 		$doc_comment = ( new ReflectionClass( Command::class ) )->getDocComment();
 
-		$this->assertStringContainsString( "\n * Undoes WP-CLI commands. This version cannot undo anything yet.\n", $doc_comment );
+		$this->assertStringContainsString( "\n * Records what WP-CLI commands change in the database and undoes one command.\n", $doc_comment );
+		$this->assertStringNotContainsString( 'cannot undo', $doc_comment );
+	}
+
+	public function test_no_help_text_says_that_an_undo_is_recorded_or_can_be_undone() {
+		foreach ( ( new ReflectionClass( Command::class ) )->getMethods( ReflectionMethod::IS_PUBLIC ) as $method ) {
+			$doc_comment = (string) $method->getDocComment();
+			$this->assertStringNotContainsString( 'Recorded as', $doc_comment, $method->getName() );
+			$this->assertStringNotContainsString( 'cannot undo anything', $doc_comment, $method->getName() );
+		}
 	}
 
 	public function data_subcommands_documented_in_commands_md() {
 		return array(
-			'enable'  => array( 'enable' ),
-			'disable' => array( 'disable' ),
+			'enable'  => array( 'enable', 'enable' ),
+			'disable' => array( 'disable', 'disable' ),
+			'list'    => array( 'list', 'list_' ),
+			'show'    => array( 'show', 'show' ),
+			'revert'  => array( 'revert', 'revert' ),
+			'last'    => array( 'last', 'last' ),
 		);
 	}
 
 	/**
 	 * @dataProvider data_subcommands_documented_in_commands_md
 	 */
-	public function test_help_text_has_every_paragraph_and_the_synopsis_of_commands_md( $subcommand ) {
+	public function test_help_text_has_every_paragraph_and_the_synopsis_of_commands_md( $subcommand, $method_name ) {
 		$section = $this->commands_md_section( $subcommand );
-		$help    = $this->doc_comment_text( $subcommand );
+		$help    = $this->doc_comment_text( $method_name );
 
 		$this->assertNotEmpty( $section['paragraphs'] );
 

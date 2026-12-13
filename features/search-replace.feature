@@ -15,7 +15,7 @@ Feature: search-replace on WP-CLI 3 records the rows it changes
       """
       <?php
       global $wpdb;
-      $journal  = new Tannich\Undo_Command\Journal( $wpdb );
+      $journal  = new Tannich\Undo_Command\Journal_Reader( $wpdb, new Tannich\Undo_Command\Journal( $wpdb ) );
       $entry_id = (int) $wpdb->get_var( "SELECT MAX(id) FROM {$wpdb->prefix}undo_entries" );
       foreach ( $journal->rows_of_entry( $entry_id ) as $row ) {
         if ( isset( $row['before']['option_name'] ) && 'undo_test_serialized' === $row['before']['option_name'] ) {

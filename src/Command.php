@@ -7,7 +7,10 @@
 
 namespace Tannich\Undo_Command;
 
+use RuntimeException;
 use WP_CLI;
+use WP_CLI\Formatter;
+use WP_CLI\Utils;
 
 // WP-CLI prints every untagged line of the class docblock in `wp help undo`,
 // and every untagged line of a method docblock in `wp help undo <method>`. The
@@ -15,11 +18,21 @@ use WP_CLI;
 // Every public method that is not static becomes a subcommand.
 
 /**
- * Undoes WP-CLI commands. This version cannot undo anything yet.
+ * Records what WP-CLI commands change in the database and undoes one command.
  *
  * @since 1.0.0
  */
 class Command {
+
+	/**
+	 * The fields `wp undo list` shows by default.
+	 */
+	private const LIST_FIELDS = array( 'id', 'time', 'command', 'rows', 'status' );
+
+	/**
+	 * The per-table fields of `wp undo show`.
+	 */
+	private const TABLE_FIELDS = array( 'table', 'updated', 'deleted', 'inserted' );
 
 	/**
 	 * The option that turns recording on. Recording is on only when it holds exactly '1'.
@@ -51,7 +64,6 @@ class Command {
 	 *
 	 *     $ wp undo enable
 	 *     Success: Recording is on for this site.
-	 *     Warning: This version cannot undo anything yet.
 	 *
 	 * @since 1.0.0
 	 * @when after_wp_load
@@ -111,9 +123,6 @@ class Command {
 			}
 			WP_CLI::success( 'Recording is on for this site.' );
 		}
-
-		// Until revert exists, enabling must not suggest that anything can be undone.
-		WP_CLI::warning( 'This version cannot undo anything yet.' );
 	}
 
 	/**
@@ -167,6 +176,373 @@ class Command {
 		}
 
 		WP_CLI::success( 'Recording is off for this site. The journal was kept.' );
+	}
+
+	/**
+	 * Lists entries, newest first.
+	 *
+	 * Default fields: `id`, `time`, `command`, `rows`, `status`. Also available: `user`, the system user who ran the command and, when one was set, the WordPress user ID. Formats: `table`, `csv`, `json`, `yaml`, `ids`, `count`.
+	 *
+	 * Times are in UTC and end with `UTC`. Listing creates no entry.
+	 *
+	 * Statuses: `recording` (the command is still running, or its process ended without closing the entry; never restored), `ready` (complete; `wp undo revert` or `wp undo last` can undo it), `partial` (something was not recorded; never restored), `undone` (already undone).
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--fields=<fields>]
+	 * : Limit the output to specific fields: id, time, command, rows, status, user.
+	 *
+	 * [--format=<format>]
+	 * : Render output in a particular format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - csv
+	 *   - json
+	 *   - yaml
+	 *   - ids
+	 *   - count
+	 * ---
+	 *
+	 * ## EXIT CODES
+	 *
+	 * 0: The entries were listed.
+	 *
+	 * 1: Error: refused on this site, or the journal tables are missing or could not be read.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     $ wp undo list --fields=id,command,status --format=csv
+	 *     id,command,status
+	 *     17,"option update blogname Example",ready
+	 *
+	 * @since 1.0.0
+	 * @subcommand list
+	 * @when after_wp_load
+	 *
+	 * @param string[] $args       Positional arguments. The command takes none.
+	 * @param string[] $assoc_args Associative arguments: `fields`, `format`.
+	 */
+	public function list_( $args, $assoc_args ) {
+		$reader = self::journal_reader();
+		try {
+			$entries = $reader->entries( get_current_blog_id() );
+		} catch ( RuntimeException $read_failed ) {
+			WP_CLI::error( rtrim( ucfirst( $read_failed->getMessage() ), '.' ) . '.' );
+		}
+
+		$items = array();
+		foreach ( $entries as $entry ) {
+			$items[] = array(
+				'id'      => (int) $entry['id'],
+				'time'    => $entry['started_at'] . ' UTC',
+				'command' => Output::printable( (string) $entry['command'] ),
+				'rows'    => (int) $entry['row_count'],
+				'status'  => Output::printable( (string) $entry['status'] ),
+				'user'    => self::user_label( $entry ),
+			);
+		}
+		if ( 'ids' === Utils\get_flag_value( $assoc_args, 'format', 'table' ) ) {
+			$items = array_column( $items, 'id' );
+		}
+		( new Formatter( $assoc_args, self::LIST_FIELDS ) )->display_items( $items );
+	}
+
+	/**
+	 * Shows what one entry changed.
+	 *
+	 * Per table: the rows updated, deleted and inserted. For the entry: its status, the writes that were excluded, and the reasons it is partial: `size_limit` (the entry reached 256 MB, PHP's memory limit came close, or a single row was too large to record), `limit` (`UPDATE` or `DELETE` with `LIMIT`), `rows_mismatch` (the database changed a different number of rows than were read before, a row the read found could not be read again by its key, or a row the command inserted or updated, and no recorded delete of the command removed, was gone when the command ended), `cron_changed_during_command`, `transaction` (a transaction may have been open: the command opened one, autocommit was off, or the transaction state became unknown; rows written while it may be open are not read), `parse_failure`, `bypass_command` (a `wp db` command that sends SQL past the recorder ran inside the recorded process), `no_primary_key` (a write to a table without a primary key), `trigger` (an `UPDATE`, `DELETE` or `INSERT` on a table with a trigger for that event; an `INSERT ... ON DUPLICATE KEY UPDATE` counts as both `INSERT` and `UPDATE`), `foreign_key` (an `UPDATE`, `DELETE` or `INSERT ... ON DUPLICATE KEY UPDATE` on a table that another table's foreign key points at with `CASCADE`, `SET NULL` or `SET DEFAULT` for that event), `sql_mode` and `charset` (the connection's SQL mode or character set does not allow the package to read statements safely; for `charset` also: the connection did not return text as `utf8mb4` when rows were read, before a write or at the end, or a table has a column in a character set that does not convert to Unicode and back unchanged), `other_connection` (a write sent through another database connection than WordPress's own, or `$wpdb->select()` switched to another database before a write or before the command ended), `recording_error` (a journal write or the recorder itself failed), `schema` (a schema change), or `unsupported_statement` (a statement the package cannot record row by row, or a table whose rows it cannot read exactly; README "What it cannot undo" lists the cases).
+	 *
+	 * For an entry that still has status `recording`, the operations are provisional: whether a row counts as updated, deleted or inserted is decided when the entry closes.
+	 *
+	 * `<id>` can be `last`. Formats: `table`, `json`, `yaml`.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <id>
+	 * : The entry's id, or `last` for the most recent entry.
+	 *
+	 * [--format=<format>]
+	 * : Render output in a particular format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 *   - yaml
+	 * ---
+	 *
+	 * ## EXIT CODES
+	 *
+	 * 0: The entry was shown.
+	 *
+	 * 1: Error: no such entry, refused on this site, or the journal tables are missing or could not be read.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     $ wp undo show last --format=json
+	 *
+	 * @since 1.0.0
+	 * @when after_wp_load
+	 *
+	 * @param string[] $args       Positional arguments: the entry's id or `last`.
+	 * @param string[] $assoc_args Associative arguments: `format`.
+	 */
+	public function show( $args, $assoc_args ) {
+		$reader  = self::journal_reader();
+		$blog_id = get_current_blog_id();
+		try {
+			if ( 'last' === $args[0] ) {
+				$entry = $reader->newest_entry( $blog_id );
+				if ( null === $entry ) {
+					WP_CLI::error( 'This site has no undo entries.' );
+				}
+			} else {
+				$entry = $reader->entry( self::entry_id( $args[0] ), $blog_id );
+				if ( null === $entry ) {
+					WP_CLI::error( sprintf( 'Entry %d does not exist.', self::entry_id( $args[0] ) ) );
+				}
+			}
+			$counts = $reader->table_counts( (int) $entry['id'] );
+		} catch ( RuntimeException $read_failed ) {
+			WP_CLI::error( rtrim( ucfirst( $read_failed->getMessage() ), '.' ) . '.' );
+		}
+
+		$tables     = array();
+		$total_rows = 0;
+		foreach ( $counts as $table_name => $operations ) {
+			$tables[]    = array(
+				'table'    => Output::printable( (string) $table_name ),
+				'updated'  => isset( $operations['U'] ) ? $operations['U'] : 0,
+				'deleted'  => isset( $operations['D'] ) ? $operations['D'] : 0,
+				'inserted' => isset( $operations['I'] ) ? $operations['I'] : 0,
+			);
+			$total_rows += array_sum( $operations );
+		}
+		$reasons = null === $entry['partial_reasons'] ? array() : json_decode( (string) $entry['partial_reasons'], true );
+		$summary = array(
+			'id'              => (int) $entry['id'],
+			'time'            => $entry['started_at'] . ' UTC',
+			'command'         => Output::printable( (string) $entry['command'] ),
+			'user'            => self::user_label( $entry ),
+			'status'          => Output::printable( (string) $entry['status'] ),
+			'operations'      => Journal::STATUS_RECORDING === $entry['status'] ? 'provisional, the entry is still recording' : 'final',
+			'rows'            => $total_rows,
+			'excluded'        => (int) $entry['excluded_count'],
+			'partial_reasons' => is_array( $reasons ) && array() !== $reasons ? Output::printable( implode( ', ', array_map( 'strval', $reasons ) ) ) : 'none',
+		);
+
+		if ( 'table' !== Utils\get_flag_value( $assoc_args, 'format', 'table' ) ) {
+			$summary['tables'] = $tables;
+			( new Formatter( $assoc_args, array_keys( $summary ) ) )->display_item( $summary );
+			return;
+		}
+		( new Formatter( $assoc_args, array_keys( $summary ) ) )->display_item( $summary );
+		if ( array() !== $tables ) {
+			( new Formatter( $assoc_args, self::TABLE_FIELDS ) )->display_items( $tables );
+		}
+	}
+
+	/**
+	 * Undoes one entry.
+	 *
+	 * If any recorded row changed after the command, nothing is restored and the conflicting rows are listed.
+	 *
+	 * Only an entry with status `ready` is undone. Before anything is written, `revert` checks that no later entry that is not undone changed the same rows, that every table uses InnoDB and still has the columns it had, with no trigger or cascading foreign key that the restore would fire, and that every recorded row is still as the command left it. The rows are then restored in one transaction, read back and compared with their recorded state before the transaction is committed. Any difference or error rolls everything back.
+	 *
+	 * `--dry-run` runs every check, lists the rows that would be restored per table and writes nothing. Without `--yes`, the same summary is shown and the undo has to be confirmed; any answer but `y`, or no answer, changes nothing and exits with 1.
+	 *
+	 * It refuses a connection that uses the SQL mode `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`, `ORACLE` or `EMPTY_STRING_IS_NULL`, a character set the recorder does not accept, results in a character set other than `utf8mb4`, or a transaction isolation level other than `REPEATABLE-READ` or `SERIALIZABLE`, before anything is written.
+	 *
+	 * An undo is not recorded and cannot itself be undone.
+	 *
+	 * Distinct exit codes let scripts tell "nothing happened because it was unsafe" apart from a failure.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <id>
+	 * : The entry's id, as `wp undo list` shows it.
+	 *
+	 * [--dry-run]
+	 * : Run every check and show what would be restored, without changing anything.
+	 *
+	 * [--yes]
+	 * : Answer yes to the confirmation message.
+	 *
+	 * ## EXIT CODES
+	 *
+	 * 0: Restored, or with `--dry-run`, every check passed.
+	 *
+	 * 1: Error: entry not found or already undone, a refused site, connection or table, a journal table that does not match its definition, a row that did not match after the restore, a database error, or a declined or unanswered confirmation.
+	 *
+	 * 2: Not restored because of conflicts, or because a later entry that is not undone changed the same rows.
+	 *
+	 * 3: Not restored because the entry is partial or still has status `recording`.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     $ wp undo revert 17 --yes
+	 *     Entry 17: option update blogname Example
+	 *     1 row to restore in 1 table, no conflicts:
+	 *       wp_options: 1 to update back
+	 *     Success: Restored 1 row of entry 17.
+	 *
+	 * @since 1.0.0
+	 * @when after_wp_load
+	 *
+	 * @param string[] $args       Positional arguments: the entry's id.
+	 * @param string[] $assoc_args Associative arguments: `dry-run`, `yes`.
+	 */
+	public function revert( $args, $assoc_args ) {
+		self::undo( self::entry_id( $args[0] ), $assoc_args );
+	}
+
+	/**
+	 * Same as `revert`, for the most recent entry.
+	 *
+	 * If that entry is not `ready`, nothing is restored and its id is named; `last` never skips to an older entry.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--dry-run]
+	 * : Run every check and show what would be restored, without changing anything.
+	 *
+	 * [--yes]
+	 * : Answer yes to the confirmation message.
+	 *
+	 * ## EXIT CODES
+	 *
+	 * 0: Restored, or with `--dry-run`, every check passed.
+	 *
+	 * 1: Error: no entry, the entry was already undone, a refused site, connection or table, a journal table that does not match its definition, a row that did not match after the restore, a database error, or a declined or unanswered confirmation.
+	 *
+	 * 2: Not restored because of conflicts, or because a later entry that is not undone changed the same rows.
+	 *
+	 * 3: Not restored because the entry is partial or still has status `recording`.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     $ wp undo last --dry-run
+	 *
+	 * @since 1.0.0
+	 * @when after_wp_load
+	 *
+	 * @param string[] $args       Positional arguments. The command takes none.
+	 * @param string[] $assoc_args Associative arguments: `dry-run`, `yes`.
+	 */
+	public function last( $args, $assoc_args ) {
+		self::undo( null, $assoc_args );
+	}
+
+	/**
+	 * Runs the Restorer and exits with its code.
+	 *
+	 * @param int|null $entry_id   The entry, or null for the most recent.
+	 * @param string[] $assoc_args `dry-run` and `yes`.
+	 */
+	private static function undo( $entry_id, array $assoc_args ) {
+		global $wpdb;
+
+		$exit_code = ( new Restorer( $wpdb, self::undo_output() ) )->revert(
+			$entry_id,
+			(bool) Utils\get_flag_value( $assoc_args, 'dry-run', false ),
+			static function ( string $question ) use ( $assoc_args ): bool {
+				return self::confirmed( $question, $assoc_args );
+			}
+		);
+		if ( 0 !== $exit_code ) {
+			WP_CLI::halt( $exit_code );
+		}
+	}
+
+	/**
+	 * Asks as WP_CLI::confirm() does, but returns the answer instead of exiting with 0.
+	 *
+	 * WP_CLI::confirm() ends the process with exit code 0 on any answer but
+	 * `y`, which a script cannot tell apart from a restore. Here the Restorer
+	 * gets false, writes nothing and exits with 1. No terminal and no answer
+	 * count as no.
+	 *
+	 * @param string   $question   The question.
+	 * @param string[] $assoc_args `yes` answers it.
+	 * @return bool
+	 */
+	private static function confirmed( string $question, array $assoc_args ): bool {
+		if ( Utils\get_flag_value( $assoc_args, 'yes', false ) ) {
+			return true;
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- The prompt of WP_CLI::confirm(), on the same stream.
+		fwrite( STDOUT, $question . ' [y/n] ' );
+		$answer = fgets( STDIN );
+		return false !== $answer && 'y' === strtolower( trim( $answer ) );
+	}
+
+	/**
+	 * Where the Restorer's messages go.
+	 *
+	 * @return callable
+	 */
+	private static function undo_output(): callable {
+		return static function ( string $kind, string $message ) {
+			if ( 'error' === $kind ) {
+				WP_CLI::error( $message, false );
+			} elseif ( 'warning' === $kind ) {
+				WP_CLI::warning( $message );
+			} elseif ( 'success' === $kind ) {
+				WP_CLI::success( $message );
+			} else {
+				WP_CLI::log( $message );
+			}
+		};
+	}
+
+	/**
+	 * The journal reader, after the refusal checks of `wp undo enable` and the check that both journal tables exist.
+	 *
+	 * @return Journal_Reader
+	 */
+	private static function journal_reader(): Journal_Reader {
+		global $wpdb;
+
+		$refusal = self::site_refusal_reason( $wpdb );
+		if ( '' !== $refusal ) {
+			WP_CLI::error( $refusal );
+		}
+		$journal = new Journal( $wpdb );
+		try {
+			$missing_tables = ( new Journal_Schema( $wpdb, $journal ) )->missing_tables();
+		} catch ( RuntimeException $check_failed ) {
+			WP_CLI::error( sprintf( 'The journal tables could not be checked: %s.', rtrim( $check_failed->getMessage(), '.' ) ) );
+		}
+		if ( array() !== $missing_tables ) {
+			WP_CLI::error( sprintf( "The journal table %s is missing. Run 'wp undo enable' to create it.", $missing_tables[0] ) );
+		}
+		return new Journal_Reader( $wpdb, $journal );
+	}
+
+	/**
+	 * An entry id from the command line, or an error.
+	 *
+	 * @param string $argument The argument.
+	 * @return int
+	 */
+	private static function entry_id( string $argument ): int {
+		if ( 1 !== preg_match( '/\A[1-9][0-9]{0,17}\z/', $argument ) ) {
+			WP_CLI::error( sprintf( '%s is not an entry id. Run wp undo list to see the ids.', Output::printable( $argument ) ) );
+		}
+		return (int) $argument;
+	}
+
+	/**
+	 * The `user` field: the system user, and the WordPress user ID when one was set.
+	 *
+	 * @param array $entry The entry.
+	 * @return string
+	 */
+	private static function user_label( array $entry ): string {
+		$system_user = Output::printable( (string) $entry['system_user'] );
+		return (int) $entry['wp_user'] > 0 ? sprintf( '%s (WordPress user %d)', $system_user, (int) $entry['wp_user'] ) : $system_user;
 	}
 
 	/**

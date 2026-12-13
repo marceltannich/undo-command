@@ -155,6 +155,47 @@ final class Key_Queries {
 	}
 
 	/**
+	 * The condition that finds rows by primary key, prepared: `a IN (x, y)`, or `(a = x AND b = y) OR ...` for a composite key.
+	 *
+	 * The restore writes by key with it, with the same exact literals as the reads.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \wpdb   $database        The connection, for prepare().
+	 * @param array   $details         Table details from Table_Details::of().
+	 * @param array[] $keys            Key values per row, keyed by column, at least one.
+	 * @param string  $results_charset The session's character_set_results.
+	 * @return string
+	 */
+	public static function key_condition( $database, array $details, array $keys, string $results_charset ): string {
+		return self::match_condition( $database, $details, $details['primary_key'], $keys, $results_charset );
+	}
+
+	/**
+	 * The condition that finds rows by the values of some columns, prepared, as key_condition() does for the primary key.
+	 *
+	 * Each value is compared with `=` as a literal of its column, text in
+	 * the column's collation, so the server decides what is equal, as it
+	 * does for the application. The conflict check uses it for unique
+	 * indexes and logical keys. Every column must be of a kind a primary key
+	 * may have.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \wpdb    $database        The connection, for prepare().
+	 * @param array    $details         Table details from Table_Details::of().
+	 * @param string[] $columns         The columns, at least one.
+	 * @param array[]  $keys            Values per row, keyed by column, at least one.
+	 * @param string   $results_charset The session's character_set_results.
+	 * @throws RuntimeException When a value or a character set name does not have the expected shape.
+	 * @return string
+	 */
+	public static function match_condition( $database, array $details, array $columns, array $keys, string $results_charset ): string {
+		list( $template, $values ) = self::key_match_template( $details, $keys, $results_charset, $columns );
+		return self::prepared( $database, $template, $values );
+	}
+
+	/**
 	 * A column alias that no column of the table has, so that it cannot hide a column in the result.
 	 *
 	 * @param array  $details Table details.
@@ -297,13 +338,14 @@ final class Key_Queries {
 	 * Two servers found no row for a row comparison `(a, b) IN ((x, y), ...)`
 	 * with exact numbers in one case each, so composite keys are matched column by column.
 	 *
-	 * @param array   $details         Table details.
-	 * @param array[] $keys            Key values per row.
-	 * @param string  $results_charset The session's character_set_results.
+	 * @param array         $details         Table details.
+	 * @param array[]       $keys            Key values per row.
+	 * @param string        $results_charset The session's character_set_results.
+	 * @param string[]|null $columns         The columns to match, or null for the primary key.
 	 * @return array The template and its values.
 	 */
-	private static function key_match_template( array $details, array $keys, string $results_charset ): array {
-		$columns = $details['primary_key'];
+	private static function key_match_template( array $details, array $keys, string $results_charset, $columns = null ): array {
+		$columns = null === $columns ? $details['primary_key'] : array_values( $columns );
 		$values  = array();
 		if ( 1 === count( $columns ) ) {
 			$literals = array();

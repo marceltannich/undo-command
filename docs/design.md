@@ -4,7 +4,7 @@ This document describes how `wp undo` records and reverts database changes, and 
 
 ## Scope of 1.0.0
 
-This document describes the full design, so that 1.0.0 does not block later steps. The first release implements only part of it; [roadmap.md](roadmap.md) decides what is in a release. For 1.0.0:
+This document describes the full design, so that 1.0.0 does not block later steps. The first release implements only part of it; [roadmap.md](roadmap.md) decides what is in a release. The first release, 0.1.0, is the scope below without `wp undo prune`. For 1.0.0:
 
 - Single sites only. The journal schema already has `blog_id` so multisite can follow without a migration.
 - Statements handled: single-table `UPDATE` and `DELETE` without `LIMIT`, single-row `INSERT` into a table whose primary key is made of integer columns, single-row `INSERT ... ON DUPLICATE KEY UPDATE` under the key rules in [Upserts](#upserts). Every other class in the table below marks the entry partial, including `UPDATE` or `DELETE` with `LIMIT`, `REPLACE`, multi-row inserts and transaction control.
@@ -44,11 +44,11 @@ wp <command>
    │
    └─ shutdown ────────────────► Recorder::close()     read after-images, close entry
 
-wp undo revert <id>
-   ├─ load entry, check status
-   ├─ Conflicts::detect()        current row == after-image ?
-   ├─ Restorer::run()            reverse order, in a transaction
-   └─ the undo is itself an entry
+wp undo revert <id>                not recorded
+   ├─ refusal and session checks, load entry, check status, later entries
+   ├─ Restore_Plan::check()      every table and row can be restored exactly
+   ├─ Conflicts::find()          current row == after-image ?
+   └─ Restorer                   one transaction: lock, check again, write in reverse order, verify, commit
 ```
 
 ## Capturing writes
@@ -123,7 +123,7 @@ The entry then keeps status `recording` and is never restored (see [Order of che
 - memory runs out again inside the closer, beyond the margin.
 - on WP-CLI 3, a PHP fatal error happens while the command runs in an interactive terminal. WP-CLI 3 registers its own shutdown function before any package loads. After a fatal error it asks whether to run the command again with `--skip-plugins --skip-themes`. If the user answers no, the process exits with code 0, and neither the package's closer nor WordPress's fatal error handler runs. If the user answers yes, or `WP_CLI_ERROR_RERUN=yes` is set, the command runs again in a child process. That run is an entry of its own and repeats the writes the first run made before the error; the first process's closer does not run. In both cases the first entry keeps status `recording`. Without a terminal there is no prompt, and the closer runs as after any fatal error. No hook that runs before this exit was found, and an exception handler as a workaround recursed and changed the error message, so 1.0.0 does not try to intercept it. The exit codes were the same with and without the package.
 
-Such an entry keeps status `recording` for good. The package does not guess whether its process is still alive: a process id says nothing on another machine, and a long search-replace can run for hours. `wp undo list` shows it as `recording`, `wp undo revert` refuses it with exit code 3, and `wp undo prune` can delete it.
+Such an entry keeps status `recording` for good. The package does not guess whether its process is still alive: a process id says nothing on another machine, and a long search-replace can run for hours. `wp undo list` shows it as `recording`, `wp undo revert` refuses it with exit code 3, and retention deletes it after 30 days (`wp undo prune`, planned, will delete it earlier).
 
 ### Whether
 
@@ -146,7 +146,7 @@ In `after_wp_load`, before any filter is registered, recording needs all of thes
 
 - The option holds exactly `1`.
 - `WP_CLI_UNDO` is not `0`, in the environment or in the `env` section of `wp-cli.yml`.
-- The command is not `wp undo enable` or `wp undo disable`. Their writes are excluded anyway (see [Excluded writes](#excluded-writes)), and `enable` may create a missing journal table, which the recorder would otherwise warn about while it is being repaired.
+- The command is not a `wp undo` subcommand. The writes of `enable` and `disable` are excluded anyway (see [Excluded writes](#excluded-writes)), `enable` may create a missing journal table, which the recorder would otherwise warn about while it is being repaired, and `list` and `show` only read. A revert writes inside a transaction of its own, so its entry would always be partial with `transaction` (see [Transactions inside a command](#transactions-inside-a-command)): a redo that could never run, and a "Recorded as" line that would suggest one can. So an undo is not recorded and cannot itself be undone (see [Restore](#restore)).
 - The multisite and connection test of `wp undo enable` passes. A value of `1` stored by hand on a network, on SQLite or on another connection that is not `mysqli` prints a warning on every command and records nothing.
 
 The remaining checks need queries, so they run once per command at the first statement that is not a read. Read-only commands never pay for them.
@@ -161,7 +161,7 @@ The remaining checks need queries, so they run once per command at the first sta
   - when the connection's client character set or the connection object changed, as after `wpdb::set_charset()` or a reconnect. Both are read from `mysqli` without a query before each such decision.
 
   Not detected: a session change made with `mysqli_query()` on `$wpdb->dbh` directly, other than through these two `wpdb` methods, and a change made by a stored function called from a read.
-- `wp undo revert` runs the same session check before it restores anything.
+- `wp undo revert` and `wp undo last` run the same session check before they read anything for the restore, with one query, and refuse with exit code 1 on the same modes and character sets, and when the results character set is not `utf8mb4` (see [Order of checks](#order-of-checks)).
 
 Queries that the recorder does not see are not recorded. The `wp db` commands that send SQL themselves either use the `mysql` client, or, on WP-CLI 3 without a client, `$wpdb` before WordPress has loaded and before recording starts. A plugin that opens its own `mysqli` connection bypasses `$wpdb` too. The first case is described in [Commands that bypass `$wpdb`](#commands-that-bypass-wpdb). The second cannot be detected and is documented.
 
@@ -273,7 +273,7 @@ SELECT ID, post_author, ..., post_content, ... FROM wp_posts WHERE ID IN (1, 7, 
 - An `UPDATE` whose `SET`, or an upsert whose `ON DUPLICATE KEY UPDATE`, names a primary key column makes the entry partial with `unsupported_statement`: the row would no longer be found by its recorded key. So does a write to a table with an invisible column. WordPress creates none, and 1.0.0 does not record them.
 - Keys are compared and ordered on the server, so only key types that compare exactly as the server prints them are accepted: integers, `DECIMAL`, `DATE`, `DATETIME`, text types with a collation and binary strings. Any other key column (`FLOAT`, `DOUBLE`, `ENUM`, `SET`, `BIT`, `JSON`, `TIMESTAMP`, `YEAR`, `TIME`, spatial types), and a key column that is generated, invisible or has `ON UPDATE`, makes the entry partial with `unsupported_statement`. Key values go back to the server as exact literals: integers and decimals as numbers checked digit by digit (no floating-point comparison, also for unsigned `BIGINT` above 2^63), text as `CONVERT(CONVERT(UNHEX(<hex>) USING <results character set>) USING <column character set>) COLLATE <column collation>`, so that it compares as `ORDER BY` compares it, binary strings as `UNHEX(<hex>)`, dates as strings. The next key page continues after the last key in the expanded form `a > x OR (a = x AND b > y)`, which both servers read as a range; MySQL 8.0 scanned the whole table for the row comparison `(a, b) > (x, y)`. Rows are found again by key with `a IN (...)`, or `(a = x AND b = y) OR ...` for composite keys. A key that repeats within two consecutive pages means that order and comparison disagree: the read stops and the statement adds `unsupported_statement`.
 - A temporary table that has the name of a real table hides the real one for the session. `SHOW CREATE TABLE`, read once per table, starts with `CREATE TEMPORARY TABLE` then, and a write to it makes the entry partial with `unsupported_statement`, so that an undo in another process can never write its rows into the real table.
-- `TIMESTAMP` values print in the session's time zone, and the before-image keeps the printed text. In a zone with daylight saving time, two instants an hour apart print the same once a year, and the journal does not keep the session's offset. A write to a table with a `TIMESTAMP` column therefore makes the entry partial with `unsupported_statement` unless the session's time zone is exactly `+00:00` or `UTC`, or `SYSTEM` on a server whose `@@system_time_zone` is `UTC`. `@@system_time_zone` is the abbreviation the operating system used when the server started, so `GMT` there does not count: a server in London started in winter reports `GMT` and moves to summer time. `wp undo revert`, once it exists, is to set the session's time zone to `+00:00` before it writes `TIMESTAMP` values.
+- `TIMESTAMP` values print in the session's time zone, and the before-image keeps the printed text. In a zone with daylight saving time, two instants an hour apart print the same once a year, and the journal does not keep the session's offset. A write to a table with a `TIMESTAMP` column therefore makes the entry partial with `unsupported_statement` unless the session's time zone is exactly `+00:00` or `UTC`, or `SYSTEM` on a server whose `@@system_time_zone` is `UTC`. `@@system_time_zone` is the abbreviation the operating system used when the server started, so `GMT` there does not count: a server in London started in winter reports `GMT` and moves to summer time. When a table of the entry has a `TIMESTAMP` column, `wp undo revert` sets the session's time zone to `+00:00` before it reads the current rows for the conflict check, so that they hash as the after-images did, and before it writes, and sets it back afterwards.
 - Each fetched group is written to the journal at once. The key page is `SELECT <key>, <size> FROM <table> WHERE (<where>) AND (<after the last key>) ORDER BY <key> LIMIT 500`. This `LIMIT` is the package's own read, ordered by the whole primary key, which picked the same rows in every run of the experiments (see [`LIMIT`](#limit)). Memory stays bounded for a statement without a `WHERE`. Every package `SELECT` names its own `LIMIT`, so that a session's `sql_select_limit` cannot cut it.
 - The `WHERE` text is appended to the query after `$wpdb->prepare()` has built the rest, always in parentheses, and never passed through `prepare()` as part of the template: it can contain `%`.
 - Reading the before-image runs inside the `query` filter, so it would trigger the filter again. A re-entrancy guard skips the package's own queries.
@@ -419,7 +419,7 @@ A wrong exclusion is a silent gap, so a write is excluded only when it cannot to
 
 - By statement, before any query: an update, delete, insert or upsert on a journal table; an insert or upsert into the options table whose column list names `option_name` with an excluded name and does not name `option_id`, and whose `ON DUPLICATE KEY UPDATE` neither names `option_id` nor assigns `option_name` anything other than `VALUES(option_name)` (either could move the existing row to a name or key that is not excluded); an update or delete of the options table whose whole `WHERE` is one equality of `option_name` with a string literal that is an excluded name, and, for an update, whose `SET` does not name `option_name` or `option_id`. This is how `wpdb` writes transients and the option. Table names are compared as the server compares them (see `lower_case_table_names` in [The journal](#the-journal)). Option names are compared byte for byte, as `wpdb` writes them. The column's collation could let a name in another case, or with accents, match a row whose name is excluded; that is accepted as contrived, and the safe direction applies to the statement text: a name in another spelling is not excluded.
 - By row, after the before-image read: rows of the options table with an excluded name are left out of the entry. This covers shapes such as `DELETE ... WHERE option_name LIKE '_transient_%'`. Not when an update's `SET` names `option_name` or `option_id`: it may turn a transient into an ordinary option, which the entry must hold.
-- `wp undo enable` and `wp undo disable` are not recorded at all (see [Checks on every run](#checks-on-every-run)). They are the only commands that create journal tables.
+- No `wp undo` subcommand is recorded at all (see [Checks on every run](#checks-on-every-run)). `wp undo enable` is the only command that creates journal tables.
 
 The count is the number of excluded statements and rows, stored in `excluded_count`.
 
@@ -510,12 +510,12 @@ CREATE TABLE {base_prefix}undo_entries (
   system_user varchar(64) NOT NULL DEFAULT '',
   started_at datetime NOT NULL,    -- UTC, when recording started
   finished_at datetime NULL,       -- UTC
-  status varchar(20) NOT NULL,     -- recording, ready, partial, undone, failed
+  status varchar(20) NOT NULL,     -- recording, ready, partial, undone
   partial_reasons text NULL,       -- JSON list
   row_count int unsigned NOT NULL DEFAULT 0,
   byte_count bigint unsigned NOT NULL DEFAULT 0,
   excluded_count int unsigned NOT NULL DEFAULT 0,
-  undone_by bigint unsigned NULL,  -- id of the entry that undid this one
+  undone_by bigint unsigned NULL,  -- for a later redo; NULL, because an undo is not recorded
   PRIMARY KEY (id),
   KEY blog_status (blog_id, status)
 );
@@ -530,7 +530,8 @@ CREATE TABLE {base_prefix}undo_rows (
   before_data longblob NULL,       -- compressed JSON of the stored columns
   after_hash binary(20) NULL,      -- SHA-1 of the after-image
   PRIMARY KEY (id),
-  KEY entry_seq (entry_id, seq)
+  KEY entry_seq (entry_id, seq),
+  KEY pk_table (pk_json, table_name, entry_id) -- later entries that touched a key, see Order of checks
 );
 ```
 
@@ -583,7 +584,7 @@ How it runs, in 1.0.0:
 - An entry still `recording` after 30 days is deleted like any other. If its process is still running, its later journal writes fail and it keeps no entry.
 - The prune's queries are package queries: they pass the re-entrancy guard, leave `num_queries`, `$wpdb->queries`, `$EZSQL_ERROR` and the rest of `wpdb`'s state as they were, and are qualified with the entry's database. A failure stops the prune for this close and never changes the entry or the exit code. It prints one warning, which names only the error number (see [Warnings](#warnings) and [open question 11](#open-questions)).
 
-Retention only runs when recorded commands run. On a site where no command is recorded after an entry is 30 days old, that entry stays until the next one closes or `wp undo prune` removes it.
+Retention only runs when recorded commands run. On a site where no command is recorded after an entry is 30 days old, that entry stays until the next one closes. `wp undo prune`, once it exists, can remove it earlier.
 
 When an entry reaches the size limit, recording stops for the rest of the command, a warning is printed once, and the entry is marked partial with the reason `size_limit`. The limit counts the compressed `before_data` of the entry; a row that would cross it is not stored. The command itself is never stopped: stopping a search-replace halfway would leave the site in a worse state than finishing it.
 
@@ -619,11 +620,16 @@ Journal rows are written in batches of up to 500 rows or 4 MB of compressed data
 
 ### Order of checks
 
-1. The entry exists, belongs to this site and has status `ready`. A `partial` entry is never restored in 1.0.0 (exit code 3). An entry with status `recording` is never restored either (exit code 3): its command is still running, or its process ended without closing it (see [When the closer does not run](#when-the-closer-does-not-run)). `wp undo last` takes the most recent entry, whatever its status, and refuses it in the same way. It never skips to an older entry, because that would undo a different command than the one the user just ran.
-2. No later, not yet undone entry touched the same rows. If one did, that entry has to be undone first. `wp undo revert` names it.
-3. Conflict detection for every row.
-4. Confirmation prompt with a summary, unless `--yes`.
-5. Restore.
+Before anything is read for the restore, `wp undo revert` and `wp undo last` run the refusal checks of `wp undo enable` (multisite, a connection that is not `mysqli`), check that both journal tables exist (the error names `wp undo enable`) and match their definition (see [The journal](#the-journal)), and run the session check of [Checks on every run](#checks-on-every-run): `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES` or `ORACLE` in `sql_mode`, a client or connection character set outside the accepted list, or a results character set other than `utf8mb4` refuse. So do MariaDB's `EMPTY_STRING_IS_NULL`, which would write every empty string back as `NULL`, and a transaction isolation level other than `REPEATABLE-READ` or `SERIALIZABLE` (see [Conflicts](#conflicts)). Each refuses with exit code 1. The isolation level is read from the session; a one-off `SET TRANSACTION ISOLATION LEVEL` without `SESSION`, sent by code inside the `wp undo` process right before the restore, is not seen. Then:
+
+1. The entry exists, belongs to this site and has status `ready`. A `partial` entry is never restored (exit code 3). An entry with status `recording` is never restored either (exit code 3): its command is still running, or its process ended without closing it (see [When the closer does not run](#when-the-closer-does-not-run)). An `undone` entry is refused with exit code 1. `wp undo last` takes the most recent entry, whatever its status, and refuses it in the same way. It never skips to an older entry, because that would undo a different command than the one the user just ran.
+2. No later entry that is not `undone`, whatever its status, touched the same table and key. If one did, that entry has to be undone first: the revert refuses with exit code 2 and names the newest such entry. Table names are compared as the server compares them (`lower_case_table_names`), keys byte for byte. When every later entry is undone, the rows are not compared at all.
+3. Every table and row can be restored exactly (see [Restore](#restore)); otherwise exit code 1, with a message that names the table.
+4. Conflict detection for every row, without locks. Any conflict: exit code 2. `--dry-run` stops after this step, reports the rows per table and operation that would be restored, writes nothing, and exits with the same codes.
+5. Confirmation prompt with a summary, unless `--yes`. A declined or unanswered prompt writes nothing and exits with 1, unlike `WP_CLI::confirm()`, which exits with 0.
+6. Restore, in one transaction that repeats steps 1, 2 and 4 with locks before it writes (see [Restore](#restore)).
+
+Nothing is written on any refusal, the journal included.
 
 ### Conflicts
 
@@ -635,19 +641,65 @@ For each row, the current state is read by primary key and hashed the same way a
 | Updated, after-hash X | Row exists, hash Y | Conflict: changed since |
 | Updated or inserted | Row is gone | Conflict: deleted since |
 | Deleted | Row is still absent | Restore (re-insert) |
-| Deleted | A row with that key exists | Conflict: key reused |
+| Deleted | A row with that primary key, or the same values in a unique index, exists | Conflict: key reused |
+| Deleted | A row with the same logical key exists (see below) | Conflict: logical key reused |
 | Inserted, after-hash X | Row exists, hash X | Restore (delete it) |
 
-Default (`--conflicts=abort`): any conflict means nothing is restored. `--conflicts=skip` restores the rest. `--conflicts=overwrite` restores everything, replacing newer changes. One option with three values instead of two flags that could be combined in meaningless ways.
+For a deleted row, the unique indexes come from [Table details](#table-details); an index with a `NULL` in the row's `before_data` is skipped, because `NULL` never collides.
+
+Some core tables identify an item by columns without a unique index. A deleted row put back under its old primary key would sit beside a newer row for the same item: WordPress reads the oldest meta row first and would show the old value, and a deleted user would return with its old password hash beside a new account with the same login. So a deleted row in these tables, named by their base name after `$wpdb->prefix`, also conflicts when a row with the same values in its logical key exists:
+
+| Table | Logical key |
+| --- | --- |
+| `postmeta` | `post_id`, `meta_key` |
+| `usermeta` | `user_id`, `meta_key` |
+| `termmeta` | `term_id`, `meta_key` |
+| `commentmeta` | `comment_id`, `meta_key` |
+| `users` | `user_login`; `user_email` when not empty |
+| `terms` | `slug` |
+
+The key, unique index and logical key reads compare with `=` in SQL, so the column's collation decides: a value that came back in another case or with trailing spaces conflicts, as it would for the application. Rows whose primary key is a recorded row of the same entry and table are left out, because the restore puts them back to their state before the command first. The message names the table, the deleted row's key, the columns and the primary key of the newer row.
+
+The list errs towards refusing. `terms` compares `slug` alone, although WordPress allows one slug in several taxonomies, and a meta row deleted while another row with the same key already existed before the command conflicts too. Both refuse an undo that would have been correct; neither restores a row beside a newer one. Plugin tables are not covered: a deleted row in a table without a unique index on its item identity can return beside a newer row, and the README says so. A duplicate key on a prefix index, which `=` on the full column does not see, still fails the restore's write and rolls it back with exit code 1.
+
+Any conflict means nothing is restored: the undo stops with exit code 2 and names every conflicting row with its table and key. This is the only mode for now. `--conflicts=skip` (restore the rest) and `--conflicts=overwrite` (restore everything, replacing newer changes) may come in a later release, as one option with three values instead of two flags that could be combined in meaningless ways.
+
+The rows are read as the after-images are: per 500 keys, one read of the keys that exist and their size, then the rows in groups of at most 8 MB and 50,000 values, under the memory guard. The check runs twice: once without locks, for `--dry-run` and the summary before the prompt, and again inside the restore's transaction with `SELECT ... FOR UPDATE` by key, so that nothing written between the prompt and the restore is overwritten. Inside the transaction every read of a table locks: a plain read would see the transaction's snapshot, which can be older than the rows the locks hold. A key or logical key that does not exist is locked too, so that no row with it can be inserted before the restore puts the deleted row back. Only `REPEATABLE-READ` and `SERIALIZABLE` lock a missing key, so the revert reads the transaction isolation level before anything is written and refuses with exit code 1 under any other level. Both servers default to `REPEATABLE-READ`.
 
 ### Restore
 
-- Rows are restored in reverse `seq` order, so dependent writes are undone before the writes they depend on.
-- Updates are restored with `UPDATE ... SET <stored columns> WHERE <pk>`, deletes with `INSERT`, inserts with `DELETE ... WHERE <pk>`. All values go through `$wpdb->prepare()`, and binary-safe handling is required for columns such as `option_value` that may hold arbitrary bytes.
-- If every affected table uses InnoDB, the restore runs in one transaction and either completes or changes nothing. If one does not (MyISAM), the user is told before confirming that a failure halfway cannot be rolled back.
-- After the restore, every restored row is read again and compared with its before-image. Any difference is reported per row and the undo entry is marked `failed`, so a silent half-restore cannot happen.
-- The undo is recorded like any other command, so `wp undo revert <id of the undo>` redoes the original change.
-- Afterwards the object cache is flushed with `wp_cache_flush()`, because restored rows bypass the functions that would normally clean it. Targeted cache cleaning (`clean_post_cache()` and friends) is a later improvement.
+Before anything is written, every table the entry touches is checked, and the undo refuses with exit code 1 and a message that names the table when:
+
+- the table does not use InnoDB, read from `information_schema.TABLES` at revert time. Only InnoDB rolls back, and a restore that could stop halfway is not offered;
+- it has no primary key, a temporary table hides it, a key column has a type the package cannot compare exactly, or it has an invisible column (see [Table details](#table-details));
+- its current columns differ from the column names in a row's `before_data`, or its primary key differs from the columns of a row's `pk_json`: the structure changed since the command;
+- it has a trigger, or another table has a foreign key with `CASCADE`, `SET NULL` or `SET DEFAULT`, for an event the restore fires: `UPDATE` for an updated row, `INSERT` for a deleted row, `DELETE` for an inserted row. Their writes would not be verified.
+
+And every row: a `before_data` that cannot be decoded, a `U` or `D` row without `before_data`, a `U` or `I` row without `after_hash`, an unknown operation, a key that cannot be sent back as an exact literal, a `before_data` whose key columns differ from its `pk_json`, and a restore statement longer than `max_allowed_packet` less the 256 KB margin of journal writes. These checks read the journal in pages of 500 rows, and before-images in groups of at most 4 MB compressed, never the whole entry at once.
+
+The restore runs in one transaction:
+
+1. `START TRANSACTION`, then `SELECT status ... FOR UPDATE` on the entry row. It must still be `ready`.
+2. Step 2 of [Order of checks](#order-of-checks) again, and the conflict check with locking reads. Any conflict rolls back with exit code 2.
+3. The tables are read again and compared with what the checks saw. The locking reads hold the tables against schema changes until the transaction ends.
+4. The rows are written in reverse `seq` order, so dependent writes are undone before the writes they depend on: a `U` row with `UPDATE <table> SET <stored columns> WHERE <pk>`, leaving out the key columns, a `D` row with `INSERT` of its stored columns, an `I` row with `DELETE ... WHERE <pk>`. Generated columns are never assigned. Every value is sent binary safe: text as `CONVERT(UNHEX(<hex>) USING utf8mb4)`, bytes that are not UTF-8 (stored as `{"base64": ...}`) as `UNHEX(<hex>)`, a `BIT` value as a number, never as text, SQL `NULL` as `NULL`, keys as the exact literals of [Before-images](#before-images). Identifiers go through `Statement::quote_identifier()`, values through `$wpdb->prepare()`.
+5. Every restored row is read back: an updated or deleted row must give the after-hash of its `before_data`, generated columns included, and an inserted row must be gone.
+6. `UPDATE <entries> SET status = 'undone' WHERE id = %d AND status = 'ready'`, which must change one row. `undone_by` stays `NULL`.
+7. `COMMIT`.
+
+Any mismatch, failed statement or database error before the `COMMIT` rolls everything back: nothing is changed, the entry stays `ready`, the rows that did not match are listed by table and key, and the exit code is 1. So the status `failed` is never set. Two reverts of one entry are serialised by the lock on the entry row: the second finds it `undone` and refuses with exit code 1.
+
+Rows are written one at a time. A command that swapped the values of a unique key between rows therefore gives an entry that cannot be restored: the first write collides with the other row's current value, the database refuses it, everything rolls back, and the message names the table and the duplicate key, with exit code 1. The README lists this. A restore that defers unique columns is a later release.
+
+For the transaction, `NO_AUTO_VALUE_ON_ZERO` is added to the session's `sql_mode`, so a deleted row whose `AUTO_INCREMENT` column held 0 returns under 0 instead of a new value. The previous `sql_mode` is set back afterwards, after a `COMMIT` and after a rollback.
+
+While the transaction runs, `wpdb`'s reconnect retries are set to 0. After a lost connection `wpdb` would otherwise connect again and send the statement once more, outside the transaction; without retries it stops the process, and the server rolls the transaction back when the connection closes. The connection object is also compared after each statement. If the `COMMIT` itself fails, the message says that the outcome is not known and that the entry's status tells it: `undone` means restored, `ready` means nothing changed.
+
+A `ready` entry without rows (every row dropped at close) is marked `undone` the same way, with exit code 0 and a message that nothing had to be restored.
+
+After a successful `COMMIT` the object cache is flushed with `wp_cache_flush()`, because restored rows bypass the functions that would normally clean it. Targeted cache cleaning (`clean_post_cache()` and friends) is a later improvement.
+
+An undo is not recorded (see [Checks on every run](#checks-on-every-run)), so it cannot itself be undone. A redo would record the revert atomically, from the rows the locked conflict check reads; that belongs to a later release.
 
 ## Performance budget
 
@@ -668,7 +720,8 @@ The benchmark runs in CI on pull requests only and is not part of `composer test
 
 ## Security and privacy
 
-- The journal holds copies of data, including data the user meant to delete. Retention is short by default, `wp undo prune <id>` removes one entry, and the README says so plainly.
+- The journal holds copies of data, including data the user meant to delete. Within the 30 days of retention, a row deleted for an erasure request can be brought back with `wp undo revert`. Retention is short and fixed, and the README says so plainly. `wp undo prune <id>`, which removes one entry, is planned for a later release; today, dropping the two journal tables removes everything recorded.
+- The `wp undo` commands are not recorded (see [Checks on every run](#checks-on-every-run)). An undo leaves no entry, and `undone_by` stays `NULL`, so the journal does not say who undid an entry or when.
 - No new attack surface on the website: there is no admin screen, no REST route, no front-end code. Everything runs inside the WP-CLI process.
 - Restoring writes to the database with the same privileges WP-CLI already has.
 

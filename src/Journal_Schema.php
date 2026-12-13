@@ -71,6 +71,7 @@ final class Journal_Schema {
 		Journal::ROWS_TABLE    => array(
 			'PRIMARY'   => array( true, array( 'id' ) ),
 			'entry_seq' => array( false, array( 'entry_id', 'seq' ) ),
+			'pk_table'  => array( false, array( 'pk_json', 'table_name', 'entry_id' ) ),
 		),
 	);
 
@@ -109,7 +110,8 @@ final class Journal_Schema {
   before_data longblob NULL,
   after_hash binary(20) NULL,
   PRIMARY KEY (id),
-  KEY entry_seq (entry_id, seq)
+  KEY entry_seq (entry_id, seq),
+  KEY pk_table (pk_json, table_name, entry_id)
 ',
 	);
 
@@ -314,6 +316,30 @@ final class Journal_Schema {
 	 */
 	public function mismatch(): array {
 		return $this->mismatch;
+	}
+
+	/**
+	 * The first existing journal table that differs from its definition, without creating anything.
+	 *
+	 * The same inspection as install() step 1: engine InnoDB, columns, keys,
+	 * and no trigger, CHECK or foreign key. A missing table is not a difference.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @throws RuntimeException When a query fails.
+	 * @return string[] `table` and `difference`, or an empty array when every existing table matches.
+	 */
+	public function existing_difference(): array {
+		foreach ( $this->table_names() as $journal_table => $table_name ) {
+			$inspection = $this->inspect( $journal_table, $table_name );
+			if ( $inspection['exists'] && '' !== $inspection['difference'] ) {
+				return array(
+					'table'      => $table_name,
+					'difference' => $inspection['difference'],
+				);
+			}
+		}
+		return array();
 	}
 
 	/**

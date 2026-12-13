@@ -13,6 +13,10 @@ Answer the remaining [open questions in design.md](design.md#open-questions) wit
 
 Outcome: design.md updated, questions closed or turned into documented limitations.
 
+## 0.1.0: The first release
+
+Everything listed under 1.0.0 below except `prune`: recording, `enable`, `disable`, `list`, `show`, `revert` and `last`. Until `prune` exists, entries go after 30 days, or all at once when the two journal tables are dropped. An undo is not recorded, so it cannot be undone.
+
 ## 1.0.0: The simple version
 
 - Single sites only, MySQL and MariaDB.

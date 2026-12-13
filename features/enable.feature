@@ -12,10 +12,7 @@ Feature: Turn recording on and off for a site
       """
       Success: Recording is on for this site.
       """
-    And STDERR should be:
-      """
-      Warning: This version cannot undo anything yet.
-      """
+    And STDERR should be empty
 
     When I run `wp db query "SHOW TABLES LIKE 'wp_undo%'" --skip-column-names`
     Then STDOUT should be:
@@ -327,10 +324,7 @@ Feature: Turn recording on and off for a site
       """
       Success: Recording was already on for this site.
       """
-    And STDERR should be:
-      """
-      Warning: This version cannot undo anything yet.
-      """
+    And STDERR should be empty
 
     When I run `wp db query "SHOW CREATE TABLE WP_Site9_undo_entries; SHOW CREATE TABLE WP_Site9_undo_rows" --skip-column-names`
     Then STDOUT should be:

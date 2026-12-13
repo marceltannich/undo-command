@@ -6,7 +6,7 @@ Feature: Before-images of real commands on WP-CLI 3 and MariaDB
       """
       <?php
       global $wpdb;
-      $journal  = new Tannich\Undo_Command\Journal( $wpdb );
+      $journal  = new Tannich\Undo_Command\Journal_Reader( $wpdb, new Tannich\Undo_Command\Journal( $wpdb ) );
       $entry_id = (int) $wpdb->get_var( "SELECT MAX(id) FROM {$wpdb->prefix}undo_entries" );
       foreach ( $journal->rows_of_entry( $entry_id ) as $row ) {
         echo $row['table_name'], ' ', $row['pk_json'], ' ', $row['operation'], ' ', null === $row['after_hash'] ? 'no-hash' : 'hash', "\n";

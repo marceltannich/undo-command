@@ -48,7 +48,7 @@ Feature: A ready entry holds every row a real command changed, with the values f
       $before  = unserialize( file_get_contents( $args[0] ) );
       $after   = unserialize( file_get_contents( $args[1] ) );
       $entry   = $wpdb->get_row( "SELECT id, command, status, partial_reasons, row_count FROM {$wpdb->prefix}undo_entries WHERE command NOT LIKE 'eval-file snapshot.php%' ORDER BY id DESC LIMIT 1", ARRAY_A );
-      $journal = new Tannich\Undo_Command\Journal( $wpdb );
+      $journal = new Tannich\Undo_Command\Journal_Reader( $wpdb, new Tannich\Undo_Command\Journal( $wpdb ) );
       $rows    = $journal->rows_of_entry( (int) $entry['id'] );
       $undone  = $after;
       $wrong   = 0;

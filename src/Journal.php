@@ -57,6 +57,13 @@ class Journal {
 	const STATUS_READY = 'ready';
 
 	/**
+	 * Status of an entry that was undone.
+	 *
+	 * @since 1.0.0
+	 */
+	const STATUS_UNDONE = 'undone';
+
+	/**
 	 * Ends every query the recorder sends, so that its `query` filter can
 	 * tell them from statements of the command, also from statements a
 	 * plugin sends from inside another filter while a package query passes.
@@ -427,38 +434,22 @@ class Journal {
 	}
 
 	/**
-	 * The rows of an entry in sequence order, decoded.
+	 * Marks a `ready` entry `undone`, inside the restore's transaction.
+	 *
+	 * Only an entry that is still `ready` changes, so that two reverts of one
+	 * entry cannot both succeed. `undone_by` stays NULL: a revert is not recorded.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $entry_id The entry.
-	 * @throws RuntimeException When the query fails or a row cannot be decoded.
-	 * @return array[] Each with `seq` (int), `table_name`, `pk_json`, `operation`, `before_data` (as stored),
-	 *                 `before` (the decoded row, or null) and `after_hash` (20 bytes, or null).
+	 * @param int $entry_id The entry, locked by the caller.
+	 * @throws RuntimeException When the write fails or the entry was no longer `ready`.
 	 */
-	public function rows_of_entry( int $entry_id ): array {
-		$query = $this->announce( $this->database->prepare( 'SELECT seq, table_name, pk_json, operation, before_data, after_hash FROM ' . $this->quoted_rows_table() . ' WHERE entry_id = %d ORDER BY seq LIMIT 18446744073709551615', $entry_id ) . self::QUERY_MARKER );
-		$rows  = $this->checked_result(
-			function () use ( $query ) {
-				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-				return $this->database->get_results( $query, 'ARRAY_A' );
-			}
-		);
-
-		$decoded = array();
-		foreach ( $rows as $row ) {
-			$decoded[] = array(
-				'seq'         => (int) $row['seq'],
-				'table_name'  => (string) $row['table_name'],
-				'pk_json'     => (string) $row['pk_json'],
-				'operation'   => (string) $row['operation'],
-				'before_data' => null === $row['before_data'] ? null : (string) $row['before_data'],
-				'before'      => null === $row['before_data'] ? null : Row_Image::decode_before_data( (string) $row['before_data'] ),
-				'after_hash'  => null === $row['after_hash'] ? null : (string) $row['after_hash'],
-			);
+	public function mark_undone( int $entry_id ) {
+		$this->write( 'UPDATE ' . $this->quoted_entries_table() . ' SET status = %s WHERE id = %d AND status = %s', array( self::STATUS_UNDONE, $entry_id, self::STATUS_READY ) );
+		if ( 1 !== (int) $this->database->rows_affected ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
+			throw new RuntimeException( sprintf( 'entry %d was no longer ready', $entry_id ) );
 		}
-
-		return $decoded;
 	}
 
 	/**

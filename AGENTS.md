@@ -21,8 +21,9 @@ Files marked "planned" do not exist yet.
 ```
 undo-command.php              Package bootstrap: registers the undo command and the recorder
 src/
-  Command.php                 wp undo enable|disable (list|show|last|revert|prune planned)
-  Journal.php                 Reads and writes entries and rows of the journal, runs the prune's queries
+  Command.php                 wp undo enable|disable|list|show|last|revert (prune planned)
+  Journal.php                 Reads and writes entries and rows of the journal, runs the prune's queries, marks an entry undone
+  Journal_Reader.php          Reads entries and their rows for list, show and revert, in pages bounded by bytes
   Journal_Schema.php          The journal tables' definition: creates, inspects and checks them
   Journal_Structure.php       Compares an existing journal table with its definition, without queries
   Statement.php               Classification, literal masking, WHERE and SET extraction
@@ -51,8 +52,12 @@ src/
   Database_State.php          Saves and restores wpdb's state around the package's own queries
   Transaction_State.php       Tracks whether a transaction may be open
   Output.php                  Sends warnings, the "Recorded as" line and --debug=undo lines to WP-CLI
-  Conflicts.php               Planned: compares current rows with recorded after-images
-  Restorer.php                Planned: applies an undo
+  Conflicts.php               Compares current rows with recorded after-hashes before an undo
+  Reused_Keys.php             Finds newer rows that took the primary key, a unique index or a logical key of a deleted row
+  Restore_Plan.php            Checks every recorded row and table before an undo writes anything, and counts them
+  Restore_Statements.php      The SQL of the restore's UPDATE, INSERT and DELETE, binary safe
+  Restore_Session.php         Refuses sessions an undo cannot run in; sets and sets back the time zone and SQL mode
+  Restorer.php                Runs wp undo revert and last: every check, then the restore in one verified transaction
   Retention.php               When old entries are pruned: the cutoff, the batches and the caps per close
 tests/
   corpus/statements/          SQL statements and their expected classification
@@ -70,7 +75,7 @@ features/                     Behat scenarios
 - WordPress Coding Standards, enforced by `composer phpcs`.
 - Every public method has a docblock with `@since`.
 - Every query with a dynamic value uses `$wpdb->prepare()`. Identifiers go through `Statement::quote_identifier()`.
-- Only the Journal classes (`Journal`, `Journal_Schema`) touch the journal tables.
+- Only the Journal classes (`Journal`, `Journal_Schema`, `Journal_Reader`) touch the journal tables.
 - British English in docs and output text (`behaviour`, `normalised`). No em-dashes or en-dashes anywhere: code, comments, docs, output.
 
 ## Agent setup

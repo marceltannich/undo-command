@@ -59,6 +59,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 		'undo_rows'    => array(
 			array( 'PRIMARY', true, array( 'id' ) ),
 			array( 'entry_seq', false, array( 'entry_id', 'seq' ) ),
+			array( 'pk_table', false, array( 'pk_json', 'table_name', 'entry_id' ) ),
 		),
 	);
 

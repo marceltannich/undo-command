@@ -169,22 +169,27 @@ final class Recorder_Test extends TestCase {
 
 	public function data_commands_that_are_not_recorded() {
 		return array(
-			'enable'  => array( array( 'undo', 'enable' ) ),
-			'disable' => array( array( 'undo', 'disable' ) ),
+			'enable'      => array( array( 'undo', 'enable' ) ),
+			'disable'     => array( array( 'undo', 'disable' ) ),
+			'list'        => array( array( 'undo', 'list' ) ),
+			'show'        => array( array( 'undo', 'show', 'last' ) ),
+			'revert'      => array( array( 'undo', 'revert', '17' ) ),
+			'last'        => array( array( 'undo', 'last' ) ),
+			'unknown sub' => array( array( 'undo', 'redo' ) ),
 		);
 	}
 
 	/**
 	 * @dataProvider data_commands_that_are_not_recorded
 	 */
-	public function test_wp_undo_enable_and_disable_are_not_recorded( $arguments ) {
+	public function test_wp_undo_subcommands_are_not_recorded( $arguments ) {
 		$decision = Run_Checks::decide( '1', false, null, $arguments, self::refusal_never_asked() );
 
 		$this->assertFalse( $decision['record'] );
 		$this->assertSame( '', $decision['warning'] );
 	}
 
-	public function test_other_undo_subcommands_are_recorded() {
+	public function test_undo_without_a_subcommand_and_undo_as_an_argument_are_recorded() {
 		$this->assertTrue( Run_Checks::decide( '1', false, null, array( 'undo' ), self::no_refusal() )['record'] );
 		$this->assertTrue( Run_Checks::decide( '1', false, null, array( 'option', 'update', 'undo', 'enable' ), self::no_refusal() )['record'] );
 	}

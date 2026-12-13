@@ -4,6 +4,7 @@ namespace Tannich\Undo_Command\Tests\Integration;
 
 use Tannich\Undo_Command\Command;
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Journal_Reader;
 use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Recording_Limits;
@@ -209,7 +210,7 @@ abstract class Recording_Test_Case extends WP_UnitTestCase {
 	protected function journal_rows( $entry_id ) {
 		global $wpdb;
 
-		return ( new Journal( $wpdb ) )->rows_of_entry( (int) $entry_id );
+		return ( new Journal_Reader( $wpdb, new Journal( $wpdb ) ) )->rows_of_entry( (int) $entry_id );
 	}
 
 	protected function reasons_of( $entry ) {
