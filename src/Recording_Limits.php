@@ -75,6 +75,55 @@ final class Recording_Limits {
 	);
 
 	/**
+	 * Estimated bytes of the rows fetched at once. A single row above it is not read: `size_limit`.
+	 *
+	 * @since 1.0.0
+	 */
+	const FETCH_BUDGET_BYTES = 8388608;
+
+	/**
+	 * How many times its compressed bytes a before-image is predicted to take
+	 * while the restore decodes it: the inflated JSON and the decoded row.
+	 * Text and JSON rarely compress better than this; the check after
+	 * decoding uses the row's real size.
+	 *
+	 * @since 1.0.0
+	 */
+	const RESTORE_DECODE_FACTOR = 10;
+
+	/**
+	 * Copies of a row's bytes while the restore writes it back: the hex text
+	 * of its values, the statement prepare() builds from them, the copy with
+	 * the package marker, wpdb's filtered copy and the client's send buffer,
+	 * each about twice the row.
+	 *
+	 * @since 1.0.0
+	 */
+	const RESTORE_WRITE_COPIES = 8;
+
+	/**
+	 * Values fetched at once, so that a table with many columns is fetched in smaller groups.
+	 *
+	 * @since 1.0.0
+	 */
+	const FETCH_BUDGET_VALUES = 50000;
+
+	/**
+	 * Copies of a fetched value's bytes while it is read: the client's result buffer and the PHP string.
+	 *
+	 * @since 1.0.0
+	 */
+	const FETCH_COPIES = 2;
+
+	/**
+	 * Bytes PHP needs for each value it receives besides the value itself:
+	 * wpdb keeps every row as an object and returns it as an array.
+	 *
+	 * @since 1.0.0
+	 */
+	const VALUE_OVERHEAD_BYTES = 160;
+
+	/**
 	 * The size limit in bytes.
 	 *
 	 * @var int
@@ -154,7 +203,7 @@ final class Recording_Limits {
 	 * @return bool
 	 */
 	public function memory_would_be_close( int $more_bytes ): bool {
-		$limit_bytes = Entry_Closer::bytes( (string) call_user_func( $this->memory_limit ) );
+		$limit_bytes = self::memory_limit_bytes( (string) call_user_func( $this->memory_limit ) );
 		if ( $limit_bytes <= 0 ) {
 			return false;
 		}
@@ -172,5 +221,64 @@ final class Recording_Limits {
 	 */
 	public static function memory_threshold( int $limit_bytes ): int {
 		return $limit_bytes - max( self::MEMORY_MARGIN, intdiv( $limit_bytes, 4 ) );
+	}
+
+	/**
+	 * Whether a group of rows to fetch is full before this row: 8 MB of estimated size or 50,000 values.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param array[] $group       The rows in the group.
+	 * @param int     $group_bytes Their estimated size.
+	 * @param int     $row_bytes   The estimated size of the next row.
+	 * @param array   $details     Table details.
+	 * @return bool
+	 */
+	public static function group_is_full( array $group, int $group_bytes, int $row_bytes, array $details ): bool {
+		return array() !== $group
+			&& ( $group_bytes + $row_bytes > self::FETCH_BUDGET_BYTES || ( count( $group ) + 1 ) * count( $details['columns'] ) > self::FETCH_BUDGET_VALUES );
+	}
+
+	/**
+	 * The memory a fetch of rows is predicted to need: the copies of their bytes and the cost of every value.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param array $details   Table details.
+	 * @param int   $row_count Rows in the fetch.
+	 * @param int   $bytes     Their estimated size.
+	 * @return int
+	 */
+	public static function fetch_memory( array $details, int $row_count, int $bytes ): int {
+		return self::FETCH_COPIES * $bytes + self::VALUE_OVERHEAD_BYTES * $row_count * count( $details['columns'] );
+	}
+
+	/**
+	 * A memory_limit value in bytes, or 0 for no limit or a value that cannot be read.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $memory_limit The ini value, such as `128M`.
+	 * @return int
+	 */
+	public static function memory_limit_bytes( string $memory_limit ): int {
+		$memory_limit = trim( $memory_limit );
+		if ( '' === $memory_limit || '-1' === $memory_limit ) {
+			return 0;
+		}
+
+		$number = (int) $memory_limit;
+		switch ( strtolower( substr( $memory_limit, -1 ) ) ) {
+			case 'g':
+				$number *= 1024;
+				// Falls through.
+			case 'm':
+				$number *= 1024;
+				// Falls through.
+			case 'k':
+				$number *= 1024;
+		}
+
+		return max( 0, $number );
 	}
 }

@@ -43,18 +43,10 @@ final class Journal_Reader {
 	 */
 	private const NO_LIMIT = '18446744073709551615';
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * The journal, for its table names and database.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
 	/**
@@ -75,12 +67,13 @@ final class Journal_Reader {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $blog_id The site.
+	 * @param int      $blog_id The site.
+	 * @param int|null $limit   The most entries to return, or null for all of them.
 	 * @throws RuntimeException When the read fails.
 	 * @return array[] Each with `id`, `started_at`, `command`, `row_count`, `status`, `wp_user` and `system_user`.
 	 */
-	public function entries( int $blog_id ): array {
-		return $this->results( $this->database->prepare( 'SELECT id, started_at, command, row_count, status, wp_user, system_user FROM ' . $this->entries_table() . ' WHERE blog_id = %d ORDER BY id DESC LIMIT ' . self::NO_LIMIT, $blog_id ) );
+	public function entries( int $blog_id, $limit ): array {
+		return $this->results( $this->database->prepare( 'SELECT id, started_at, command, row_count, status, wp_user, system_user FROM ' . $this->entries_table() . ' WHERE blog_id = %d ORDER BY id DESC LIMIT ' . ( null === $limit ? self::NO_LIMIT : '%d' ), ...( null === $limit ? array( $blog_id ) : array( $blog_id, (int) $limit ) ) ) );
 	}
 
 	/**
@@ -231,7 +224,6 @@ final class Journal_Reader {
 	 * @param string $left                   An expression of fixed text.
 	 * @param string $right                  An expression of fixed text.
 	 * @param int    $lower_case_table_names The server's lower_case_table_names.
-	 * @return string
 	 */
 	private static function same_table( string $left, string $right, int $lower_case_table_names ): string {
 		return 0 === $lower_case_table_names
@@ -281,40 +273,11 @@ final class Journal_Reader {
 	}
 
 	/**
-	 * The rows of an entry in sequence order, decoded.
-	 *
-	 * For tests and checks of small entries: it holds every row in memory.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int $entry_id The entry.
-	 * @throws RuntimeException When the query fails or a row cannot be decoded.
-	 * @return array[] Each with `seq` (int), `table_name`, `pk_json`, `operation`, `before_data` (as stored),
-	 *                 `before` (the decoded row, or null) and `after_hash` (20 bytes, or null).
-	 */
-	public function rows_of_entry( int $entry_id ): array {
-		$decoded = array();
-		foreach ( $this->results( $this->database->prepare( 'SELECT seq, table_name, pk_json, operation, before_data, after_hash FROM ' . $this->rows_table() . ' WHERE entry_id = %d ORDER BY seq LIMIT ' . self::NO_LIMIT, $entry_id ) ) as $row ) {
-			$decoded[] = array(
-				'seq'         => (int) $row['seq'],
-				'table_name'  => (string) $row['table_name'],
-				'pk_json'     => (string) $row['pk_json'],
-				'operation'   => (string) $row['operation'],
-				'before_data' => null === $row['before_data'] ? null : (string) $row['before_data'],
-				'before'      => null === $row['before_data'] ? null : Row_Image::decode_before_data( (string) $row['before_data'] ),
-				'after_hash'  => null === $row['after_hash'] ? null : (string) $row['after_hash'],
-			);
-		}
-		return $decoded;
-	}
-
-	/**
 	 * One page of an entry's rows without their before-images, newest first.
 	 *
 	 * @param int        $entry_id The entry.
 	 * @param array|null $last     The last row of the previous page, or null.
 	 * @throws RuntimeException When the read fails.
-	 * @return array[]
 	 */
 	private function row_page( int $entry_id, $last ): array {
 		$columns = 'SELECT id, seq, table_name, pk_json, operation, after_hash, LENGTH(before_data) AS before_bytes FROM ' . $this->rows_table();
@@ -340,10 +303,7 @@ final class Journal_Reader {
 	/**
 	 * The rows of a group with their compressed before-images.
 	 *
-	 * @param int     $entry_id The entry.
-	 * @param array[] $group    Rows of one page.
 	 * @throws RuntimeException When the read fails or a before-image is missing from it.
-	 * @return array[]
 	 */
 	private function with_before_data( int $entry_id, array $group ): array {
 		$row_ids = array();
@@ -360,7 +320,6 @@ final class Journal_Reader {
 		}
 		foreach ( $group as $index => $row ) {
 			if ( null !== $row['before_bytes'] && ! isset( $before_data[ $row['id'] ] ) ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 				throw new RuntimeException( sprintf( 'the before-image of journal row %d could not be read again', $row['id'] ) );
 			}
 			$group[ $index ]['before_data'] = null === $row['before_bytes'] ? null : $before_data[ $row['id'] ];
@@ -377,7 +336,6 @@ final class Journal_Reader {
 	 *
 	 * @param string $query The prepared query, without the package marker.
 	 * @throws RuntimeException When the read fails.
-	 * @return array[]
 	 */
 	private function results( string $query ): array {
 		$were_suppressed = $this->database->suppress_errors( true );
@@ -386,7 +344,6 @@ final class Journal_Reader {
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared by the caller; identifiers quoted by the helper.
 			$rows = $this->database->get_results( $this->journal->announce( $query . Journal::QUERY_MARKER ), 'ARRAY_A' );
 			if ( '' !== trim( (string) $this->database->last_error ) || ! is_array( $rows ) ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 				throw new RuntimeException( sprintf( 'the journal could not be read (MySQL error %d)', Database_State::last_error_number( $this->database ) ) );
 			}
 			return $rows;
@@ -399,7 +356,6 @@ final class Journal_Reader {
 	 * The entries table, quoted and qualified, for a prepare() template.
 	 *
 	 * @throws RuntimeException When the name cannot be quoted.
-	 * @return string
 	 */
 	private function entries_table(): string {
 		return $this->template_table( $this->journal->entries_table() );
@@ -409,7 +365,6 @@ final class Journal_Reader {
 	 * The rows table, quoted and qualified, for a prepare() template.
 	 *
 	 * @throws RuntimeException When the name cannot be quoted.
-	 * @return string
 	 */
 	private function rows_table(): string {
 		return $this->template_table( $this->journal->rows_table() );
@@ -418,15 +373,12 @@ final class Journal_Reader {
 	/**
 	 * A journal table, quoted, qualified with the journal's database when one is set, and with `%` doubled.
 	 *
-	 * @param string $table_name The journal table.
 	 * @throws RuntimeException When the name cannot be quoted.
-	 * @return string
 	 */
 	private function template_table( string $table_name ): string {
 		try {
 			return str_replace( '%', '%%', Key_Queries::qualified_table( $this->journal->database_name(), $table_name ) );
 		} catch ( InvalidArgumentException $invalid_name ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( sprintf( 'the journal table name %s cannot be used: %s', $table_name, rtrim( lcfirst( $invalid_name->getMessage() ), '.' ) ) );
 		}
 	}

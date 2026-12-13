@@ -7,11 +7,11 @@ require_once __DIR__ . '/Recording_Test_Case.php';
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.RestrictedFunctions -- Test statements on test tables named by the test itself, and session changes past the filter.
 
 /**
- * Adversarial cases for inserts, upserts and the journal batches: an entry
+ * Edge cases of inserts, upserts and the journal batches: an entry
  * that closes `ready` must hold every row the command changed, exactly once,
  * keyed as the server prints the key.
  */
-final class Insert_Batch_Adversarial_Test extends Recording_Test_Case {
+final class Insert_Batch_Edge_Cases_Test extends Recording_Test_Case {
 
 	public function tear_down() {
 		global $wpdb;
@@ -121,9 +121,11 @@ final class Insert_Batch_Adversarial_Test extends Recording_Test_Case {
 		$entry = $this->only_entry();
 		$this->assertSame( 'partial', $entry['status'], 'The closer found autocommit off without a transaction it saw.' );
 		$this->assertSame( array( 'transaction' ), $this->reasons_of( $entry ) );
+		$journal_rows = $this->journal_rows( $entry['id'] );
+		$this->assertSame( (string) count( $journal_rows ), (string) $entry['row_count'], 'row_count counts rows the ROLLBACK took out of the journal.' );
+		$this->assertSame( (string) array_sum( array_map( 'strlen', array_filter( array_column( $journal_rows, 'before_data' ) ) ) ), (string) $entry['byte_count'], 'byte_count counts rows the ROLLBACK took out of the journal.' );
 		if ( 'ready' === $entry['status'] ) {
 			$keys = $this->pk_jsons( $entry );
-			$this->assertSame( (string) count( $keys ), (string) $entry['row_count'], 'row_count names rows the journal holds.' );
 			$this->assertContains( '{"id":"1"}', $keys, 'The entry is ready but lacks the committed update.' );
 		}
 	}

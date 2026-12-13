@@ -74,18 +74,10 @@ final class Table_Details {
 	 */
 	private const KEY_KINDS = array( 'integer', 'decimal', 'temporal', 'text', 'binary' );
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
 	/**
@@ -266,7 +258,6 @@ final class Table_Details {
 	 * @param string $database_name          The entry's database.
 	 * @param int    $lower_case_table_names The server's lower_case_table_names.
 	 * @throws RuntimeException When a lookup fails or the table cannot be found exactly once.
-	 * @return array
 	 */
 	private function read( string $table_name, string $database_name, int $lower_case_table_names ): array {
 		$column_rows  = $this->rows(
@@ -280,7 +271,6 @@ final class Table_Details {
 		$stored_names = array_values( array_unique( array_map( 'strval', array_column( $column_rows, 'table_name' ) ) ) );
 		$matching     = self::matching_names( $table_name, $stored_names, $lower_case_table_names );
 		if ( 1 !== count( $matching ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( sprintf( '%d tables match the name', count( $matching ) ) );
 		}
 		$stored_name = $matching[0];
@@ -376,7 +366,6 @@ final class Table_Details {
 	 * with 2, where they are stored as written and compared in lower case,
 	 * LOWER() is needed, which keeps information_schema from using its index.
 	 *
-	 * @param int $lower_case_table_names The server's lower_case_table_names.
 	 * @return string A condition with one placeholder for the name.
 	 */
 	private static function table_name_condition( int $lower_case_table_names ): string {
@@ -422,7 +411,6 @@ final class Table_Details {
 	 *
 	 * @param string $query The query, prepared, without the package marker.
 	 * @throws RuntimeException With the error number when the query failed.
-	 * @return array[]
 	 */
 	private function rows( string $query ): array {
 		return $this->queries->run(
@@ -432,7 +420,6 @@ final class Table_Details {
 				$rows = $this->database->get_results( $this->queries->text( $query . Journal::QUERY_MARKER ), 'ARRAY_A' );
 				if ( '' !== trim( (string) $this->database->last_error ) || ! is_array( $rows ) ) {
 					// The server's message can quote a name; the number says enough.
-					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 					throw new RuntimeException( sprintf( 'a table lookup failed (MySQL error %d)', Database_State::last_error_number( $this->database ) ) );
 				}
 				return $rows;

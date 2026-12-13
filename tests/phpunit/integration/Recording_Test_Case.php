@@ -2,20 +2,19 @@
 
 namespace Tannich\Undo_Command\Tests\Integration;
 
-use Tannich\Undo_Command\Command;
+use Tannich\Undo_Command\Undo_Command;
 use Tannich\Undo_Command\Journal;
-use Tannich\Undo_Command\Journal_Reader;
 use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Recording_Limits;
+use Tannich\Undo_Command\Row_Image;
 use Tannich\Undo_Command\Statement;
 use WP_UnitTestCase;
 
 /**
  * Shared setup for the tests of row recording against the real wpdb.
  *
- * As in Recorder_Test, set_up() commits the WordPress test case's
- * transaction and turns autocommit on, so that a second connection shows
+ * set_up() commits the WordPress test case's transaction and turns autocommit on, so that a second connection shows
  * what is really committed. Test tables are created per test with the
  * prefix `{prefix}undo_t_` and dropped in tear_down(), with the journal.
  */
@@ -76,7 +75,7 @@ abstract class Recording_Test_Case extends WP_UnitTestCase {
 		$wpdb->select( DB_NAME );
 		$wpdb->query( $wpdb->prepare( 'SET SESSION sql_mode = %s', $this->session_before['sql_mode'] ) );
 		$wpdb->set_charset( $wpdb->dbh );
-		wp_cache_delete( Command::ENABLED_OPTION, 'options' );
+		wp_cache_delete( Undo_Command::ENABLED_OPTION, 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
 		wp_cache_delete( 'alloptions', 'options' );
 
@@ -135,11 +134,11 @@ abstract class Recording_Test_Case extends WP_UnitTestCase {
 		return $messages;
 	}
 
-	protected function started_recorder( $limits = null ) {
+	protected function started_recorder( $limits = null, $command_line = 'eval ***' ) {
 		global $wpdb;
 
 		$recorder = new Recorder( $wpdb, new Journal( $wpdb ), $this->collector(), $limits );
-		$recorder->begin( 'eval ***' );
+		$recorder->begin( $command_line );
 		$recorder->attach();
 		$this->recorders[] = $recorder;
 
@@ -205,12 +204,30 @@ abstract class Recording_Test_Case extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The journal rows of an entry, decoded through Journal.
+	 * The journal rows of an entry in sequence order, decoded.
 	 */
 	protected function journal_rows( $entry_id ) {
 		global $wpdb;
 
-		return ( new Journal_Reader( $wpdb, new Journal( $wpdb ) ) )->rows_of_entry( (int) $entry_id );
+		$journal = new Journal( $wpdb );
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Identifier quoted by the helper.
+		$query = $wpdb->prepare( 'SELECT seq, table_name, pk_json, operation, before_data, after_hash FROM ' . Statement::quote_identifier( $journal->rows_table() ) . ' WHERE entry_id = %d ORDER BY seq', (int) $entry_id );
+		$rows  = array();
+		// With the marker of the package's own queries, as a journal read carries it.
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		foreach ( $wpdb->get_results( $query . Journal::QUERY_MARKER, ARRAY_A ) as $row ) {
+			$rows[] = array(
+				'seq'         => (int) $row['seq'],
+				'table_name'  => (string) $row['table_name'],
+				'pk_json'     => (string) $row['pk_json'],
+				'operation'   => (string) $row['operation'],
+				'before_data' => $row['before_data'],
+				'before'      => null === $row['before_data'] ? null : Row_Image::decode_before_data( (string) $row['before_data'] ),
+				'after_hash'  => $row['after_hash'],
+			);
+		}
+		$this->assertSame( '', $wpdb->last_error );
+		return $rows;
 	}
 
 	protected function reasons_of( $entry ) {

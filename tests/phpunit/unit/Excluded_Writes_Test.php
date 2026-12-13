@@ -7,9 +7,9 @@ use Tannich\Undo_Command\Statement;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 /**
- * The exclusion rules on the class itself. The full set of shapes and near
- * misses runs through Excluded_Writes::of_statement() in Recorder_Test and
- * the adversarial tests.
+ * The exclusion rules, with the shapes that look like an excluded write but
+ * can create or change a row that is not excluded. A wrong exclusion is a
+ * silent gap. Recorder_Test runs more near misses through the recorder.
  */
 final class Excluded_Writes_Test extends TestCase {
 
@@ -31,5 +31,71 @@ final class Excluded_Writes_Test extends TestCase {
 	public function test_reads_and_schema_changes_are_never_excluded() {
 		$this->assertSame( '', self::exclusion_of( "SELECT * FROM wp_options WHERE option_name = '_transient_a'" ) );
 		$this->assertSame( '', self::exclusion_of( 'TRUNCATE TABLE wp_undo_rows' ) );
+	}
+
+	public function data_upserts_that_rename_an_excluded_row() {
+		return array(
+			'literal name'            => array( "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_undo_test', 'x', 'off') ON DUPLICATE KEY UPDATE `option_name` = 'undo_test_not_a_transient'" ),
+			'name from literals'      => array( "INSERT INTO wp_options (option_name, option_value, autoload) VALUES ('_transient_a', 'x', 'off') ON DUPLICATE KEY UPDATE option_name = CONCAT('my_', 'option')" ),
+			'name built from the row' => array( "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_undo_test', 'x', 'off') ON DUPLICATE KEY UPDATE `option_name` = CONCAT('undo_test_', `option_name`)" ),
+			'enabled option moved'    => array( "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('undo_command_enabled', '1', 'off') ON DUPLICATE KEY UPDATE `option_name` = 'undo_test_moved'" ),
+		);
+	}
+
+	/**
+	 * When the excluded row exists, `ON DUPLICATE KEY UPDATE option_name = ...`
+	 * renames it to an option that is not excluded.
+	 *
+	 * @dataProvider data_upserts_that_rename_an_excluded_row
+	 */
+	public function test_an_upsert_whose_update_part_renames_the_row_is_not_excluded( $sql ) {
+		$statement = Statement::parse( $sql );
+		$this->assertSame( Statement::UPSERT, $statement->get_class(), 'Precondition: the classifier sees an upsert.' );
+
+		$this->assertSame( '', self::exclusion_of( $sql ) );
+	}
+
+	public function test_the_add_option_upsert_of_a_transient_is_still_excluded() {
+		$this->assertSame(
+			'transient',
+			self::exclusion_of( "INSERT INTO `wp_options` (`option_name`, `option_value`, `autoload`) VALUES ('_transient_undo_test', 'x', 'off') ON DUPLICATE KEY UPDATE `option_name` = VALUES(`option_name`), `option_value` = VALUES(`option_value`), `autoload` = VALUES(`autoload`)" )
+		);
+	}
+
+	public function data_updates_that_rename_through_a_qualified_column() {
+		return array(
+			'SET qualified option_name' => array( "UPDATE wp_options SET wp_options.option_name = 'blogname' WHERE option_name = '_transient_a'" ),
+			'SET qualified option_id'   => array( "UPDATE wp_options SET `wp_options`.`option_id` = 1 WHERE option_name = '_transient_a'" ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_updates_that_rename_through_a_qualified_column
+	 */
+	public function test_an_update_that_renames_through_a_qualified_column_is_not_excluded( $sql ) {
+		$this->assertSame( '', self::exclusion_of( $sql ) );
+	}
+
+	public function data_where_shapes_that_must_not_be_excluded() {
+		return array(
+			'parenthesised or'              => array( "DELETE FROM wp_options WHERE (option_name = '_transient_undo_test') OR (option_name = 'siteurl')" ),
+			'and zero or one'               => array( "UPDATE wp_options SET option_value = 'x' WHERE option_name = '_transient_undo_test' AND 0 OR 1" ),
+			'dash comment then or'          => array( "UPDATE wp_options SET option_value = 'x' WHERE option_name = '_transient_undo_test'\n-- \n OR 1" ),
+			'hash comment then or'          => array( "UPDATE wp_options SET option_value = 'x' WHERE option_name = '_transient_undo_test' #\n OR 1 = 1" ),
+			'executable comment'            => array( "UPDATE wp_options SET option_value = 'x' WHERE option_name = '_transient_undo_test' /*! OR 1 = 1 */" ),
+			'charset introducer'            => array( "UPDATE wp_options SET option_value = 'x' WHERE option_name = _latin1'_transient_undo_test'" ),
+			'collate'                       => array( "UPDATE wp_options SET option_value = 'x' WHERE option_name = '_transient_undo_test' COLLATE utf8mb4_bin" ),
+			'adjacent literals'             => array( "UPDATE wp_options SET option_value = 'x' WHERE option_name = '_transient_' 'undo_test'" ),
+			'qualified set of option_name'  => array( "UPDATE wp_options SET wp_options.option_name = 'undo_test' WHERE option_name = '_transient_undo_test'" ),
+			'option_name set in other case' => array( "UPDATE wp_options SET `OPTION_NAME` = 'undo_test' WHERE option_name = '_transient_undo_test'" ),
+			'upper-case table, case kept'   => array( "UPDATE WP_OPTIONS SET option_value = 'x' WHERE option_name = '_transient_undo_test'" ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_where_shapes_that_must_not_be_excluded
+	 */
+	public function test_where_shapes_that_could_touch_another_row_are_not_excluded( $sql ) {
+		$this->assertSame( '', self::exclusion_of( $sql ) );
 	}
 }

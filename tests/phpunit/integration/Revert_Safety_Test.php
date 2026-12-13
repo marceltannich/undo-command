@@ -2,9 +2,10 @@
 
 namespace Tannich\Undo_Command\Tests\Integration;
 
-use Tannich\Undo_Command\Command;
+use Tannich\Undo_Command\Undo_Command;
 use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Journal_Reader;
+use Tannich\Undo_Command\Recording_Limits;
 use Tannich\Undo_Command\Restorer;
 use Tannich\Undo_Command\Row_Image;
 use Tannich\Undo_Command\Statement;
@@ -139,7 +140,7 @@ final class Revert_Safety_Test extends Recording_Test_Case {
 		$exit_code = $this->revert( $entry_id );
 
 		$this->assertSame( 1, $exit_code, $this->diagnostics() );
-		$this->assertSame( "Table {$table_name} cannot be restored: a recorded row does not match its key. Nothing was changed.", $this->errors() );
+		$this->assertSame( "Table {$table_name} cannot be restored: a recorded row does not match its key. The transaction was rolled back. Nothing was changed.", $this->errors() );
 		$this->assertSame( array( 'changed', 'changed' ), $wpdb->get_col( "SELECT v FROM {$table_name} ORDER BY id" ) );
 		$this->assertSame( 'ready', $this->status_of( $entry_id ) );
 		$this->assertNotSame( $checksums, $this->checksums( array( $table_name ) ), 'Only the journal row changed by the other connection differs.' );
@@ -164,7 +165,7 @@ final class Revert_Safety_Test extends Recording_Test_Case {
 		$exit_code = $this->revert( $entry_id );
 
 		$this->assertSame( 1, $exit_code, $this->diagnostics() );
-		$this->assertSame( "Table {$other_name} cannot be restored: the checks before the restore did not see it. Nothing was changed.", $this->errors() );
+		$this->assertSame( "Table {$other_name} cannot be restored: the checks before the restore did not see it. The transaction was rolled back. Nothing was changed.", $this->errors() );
 		$this->assertSame( array( 'value 1' ), $wpdb->get_col( "SELECT v FROM {$other_name}" ) );
 		$this->assertSame( array( 'changed' ), $wpdb->get_col( "SELECT v FROM {$table_name}" ) );
 	}
@@ -205,7 +206,7 @@ final class Revert_Safety_Test extends Recording_Test_Case {
 		$before_image = Row_Image::before_data(
 			array(
 				'option_id'    => (string) $option_id,
-				'option_name'  => strtoupper( Command::ENABLED_OPTION ),
+				'option_name'  => strtoupper( Undo_Command::ENABLED_OPTION ),
 				'option_value' => '1',
 				'autoload'     => 'no',
 			)
@@ -221,8 +222,8 @@ final class Revert_Safety_Test extends Recording_Test_Case {
 
 	public function test_a_rename_of_options_that_left_the_option_that_turns_recording_on_unchanged_is_restored() {
 		global $wpdb;
-		$this->cleanups[] = $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN ('undo_test_option', 'undo_best_option', %s)", Command::ENABLED_OPTION );
-		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('undo_test_option', 'a', 'no'), (%s, '1', 'no')", Command::ENABLED_OPTION ) );
+		$this->cleanups[] = $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN ('undo_test_option', 'undo_best_option', %s)", Undo_Command::ENABLED_OPTION );
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('undo_test_option', 'a', 'no'), (%s, '1', 'no')", Undo_Command::ENABLED_OPTION ) );
 		$before = $wpdb->get_results( "SELECT * FROM {$wpdb->options} ORDER BY option_id", ARRAY_A );
 		// As wp search-replace does: every row is read before, the enabled option among them.
 		$entry_id = $this->record(
@@ -238,14 +239,14 @@ final class Revert_Safety_Test extends Recording_Test_Case {
 
 	public function test_an_inserted_options_row_that_is_now_the_option_that_turns_recording_on_is_refused() {
 		global $wpdb;
-		$this->cleanups[] = $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN ('undo_test_option', %s)", Command::ENABLED_OPTION );
+		$this->cleanups[] = $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN ('undo_test_option', %s)", Undo_Command::ENABLED_OPTION );
 		$entry_id         = $this->record(
 			function () use ( $wpdb ) {
 				$wpdb->query( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('undo_test_option', '1', 'no')" );
 			}
 		);
 		$this->assertSame( 'ready', $this->status_of( $entry_id ) );
-		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_name = %s WHERE option_name = 'undo_test_option'", Command::ENABLED_OPTION ) );
+		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_name = %s WHERE option_name = 'undo_test_option'", Undo_Command::ENABLED_OPTION ) );
 		$checksums = $this->checksums( array( $wpdb->options ) );
 
 		$exit_code = $this->revert( $entry_id );
@@ -412,8 +413,76 @@ final class Revert_Safety_Test extends Recording_Test_Case {
 		$exit_code = $this->revert( $entry_id );
 
 		$this->assert_nothing_changed( $exit_code, $entry_id, $checksums, array( $table_name ) );
-		$this->assertSame( 'The undo stopped on an unexpected Error: a filter failed. Nothing was changed.', $this->errors() );
+		$this->assertSame( 'The undo stopped on an unexpected Error: a filter failed. The transaction was rolled back. Nothing was changed.', $this->errors() );
 		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id = CONNECTION_ID()' ), 'The transaction was rolled back, not left open.' );
+	}
+
+	public function test_a_restore_write_that_would_reach_the_memory_limit_rolls_back_and_exits_with_one() {
+		global $wpdb;
+		$table_name = $this->create_table( 'wide_restore', 'id int unsigned NOT NULL, v longtext NOT NULL, PRIMARY KEY (id)' );
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$table_name} (id, v) VALUES (1, %s)", str_repeat( 'w', 2097152 ) ) );
+		$entry_id  = $this->record(
+			function () use ( $wpdb, $table_name ) {
+				$wpdb->query( "UPDATE {$table_name} SET v = 'narrow'" );
+			}
+		);
+		$checksums = $this->checksums( array( $table_name ) );
+		// 8 MB below the guard's threshold: room for the reads of the narrow current row, not for writing the 2 MB row back.
+		$limits = new Recording_Limits(
+			Recording_Limits::SIZE_LIMIT,
+			static function () {
+				return Recording_Limits::memory_threshold( 1073741824 ) - 8388608;
+			},
+			static function () {
+				return '1G';
+			}
+		);
+
+		$this->output = array();
+		$exit_code    = ( new Restorer( $wpdb, $this->collector(), $limits ) )->revert(
+			$entry_id,
+			false,
+			static function () {
+				return true;
+			}
+		);
+
+		$this->assert_nothing_changed( $exit_code, $entry_id, $checksums, array( $table_name ) );
+		$this->assertSame( "PHP's memory limit is too close to write a row of table {$table_name} back. The transaction was rolled back. Nothing was changed.", $this->errors() );
+	}
+
+	public function test_a_recorded_row_whose_decoding_would_reach_the_memory_limit_rolls_back_and_exits_with_one() {
+		global $wpdb;
+		$table_name = $this->create_table( 'wide_decode', 'id int unsigned NOT NULL, v longtext NOT NULL, PRIMARY KEY (id)' );
+		// Random text compresses to about three quarters, so ten times its compressed size is far above the 4 MB of room below.
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$table_name} (id, v) VALUES (1, %s)", base64_encode( random_bytes( 786432 ) ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Text that does not compress.
+		$entry_id  = $this->record(
+			function () use ( $wpdb, $table_name ) {
+				$wpdb->query( "UPDATE {$table_name} SET v = 'narrow'" );
+			}
+		);
+		$checksums = $this->checksums( array( $table_name ) );
+		$limits    = new Recording_Limits(
+			Recording_Limits::SIZE_LIMIT,
+			static function () {
+				return Recording_Limits::memory_threshold( 1073741824 ) - 4194304;
+			},
+			static function () {
+				return '1G';
+			}
+		);
+
+		$this->output = array();
+		$exit_code    = ( new Restorer( $wpdb, $this->collector(), $limits ) )->revert(
+			$entry_id,
+			false,
+			static function () {
+				return true;
+			}
+		);
+
+		$this->assert_nothing_changed( $exit_code, $entry_id, $checksums, array( $table_name ) );
+		$this->assertSame( "PHP's memory limit is too close to decode a recorded row of table {$table_name}. The transaction was rolled back. Nothing was changed.", $this->errors() );
 	}
 
 	public function test_an_error_thrown_before_the_transaction_exits_with_one() {

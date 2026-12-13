@@ -214,7 +214,7 @@ final class Insert_Keys {
 				if ( null === $literal ) {
 					return $refused;
 				}
-				$template[] = self::template_identifier( $column_name ) . ' = ' . $literal[0];
+				$template[] = Statement::template_identifier( $column_name ) . ' = ' . $literal[0];
 				$arguments  = array_merge( $arguments, $literal[1] );
 			}//end foreach
 			if ( $can_collide ) {
@@ -235,7 +235,6 @@ final class Insert_Keys {
 	 * @param bool        $is_given Whether the statement names the column.
 	 * @param string|null $value    The value.
 	 * @param string      $sql_mode The session's sql_mode.
-	 * @return bool
 	 */
 	private static function generates( bool $is_given, $value, string $sql_mode ): bool {
 		if ( ! $is_given || null === $value ) {
@@ -247,11 +246,6 @@ final class Insert_Keys {
 
 	/**
 	 * A value of a key the upsert read uses, as a template fragment and its arguments; null when it is not exact.
-	 *
-	 * @param array  $column         The column's details.
-	 * @param string $value          The value.
-	 * @param string $client_charset The session's character_set_client.
-	 * @return array|null
 	 */
 	private static function key_literal( array $column, string $value, string $client_charset ) {
 		if ( 'integer' === $column['kind'] ) {
@@ -282,10 +276,6 @@ final class Insert_Keys {
 
 	/**
 	 * The number of characters of bytes in a client character set, or null when they are not valid in it.
-	 *
-	 * @param string $value   The bytes.
-	 * @param string $charset The character set.
-	 * @return int|null
 	 */
 	private static function character_count( string $value, string $charset ) {
 		switch ( $charset ) {
@@ -308,10 +298,6 @@ final class Insert_Keys {
 
 	/**
 	 * The statement's values keyed by lower-case column name; a column named twice is ambiguous and left out.
-	 *
-	 * @param string[] $columns The column list.
-	 * @param array    $values  The values.
-	 * @return array
 	 */
 	private static function values_by_column( array $columns, array $values ): array {
 		$by_column = array();
@@ -328,10 +314,6 @@ final class Insert_Keys {
 
 	/**
 	 * Compares two strings of decimal digits without leading zeros: -1, 0 or 1.
-	 *
-	 * @param string $first  Digits.
-	 * @param string $second Digits.
-	 * @return int
 	 */
 	private static function compare_digits( string $first, string $second ): int {
 		if ( strlen( $first ) !== strlen( $second ) ) {
@@ -342,9 +324,6 @@ final class Insert_Keys {
 
 	/**
 	 * A string of decimal digits plus one.
-	 *
-	 * @param string $digits Digits.
-	 * @return string
 	 */
 	private static function increment( string $digits ): string {
 		$position = strlen( $digits ) - 1;
@@ -353,16 +332,5 @@ final class Insert_Keys {
 			--$position;
 		}
 		return $position < 0 ? '1' . $digits : substr_replace( $digits, (string) ( (int) $digits[ $position ] + 1 ), $position, 1 );
-	}
-
-	/**
-	 * Quotes an identifier for a prepare() template: `%` in a name would read as a placeholder, so it is doubled.
-	 *
-	 * @param string $name Unquoted identifier.
-	 * @throws \InvalidArgumentException For a name Statement::quote_identifier() refuses.
-	 * @return string
-	 */
-	private static function template_identifier( string $name ): string {
-		return str_replace( '%', '%%', Statement::quote_identifier( $name ) );
 	}
 }

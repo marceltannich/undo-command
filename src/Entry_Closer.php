@@ -34,25 +34,10 @@ final class Entry_Closer {
 	 */
 	private const FATAL_ERROR_TYPES = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * The journal.
-	 *
-	 * @var Journal
-	 */
-	private $journal;
-
-	/**
-	 * The entry.
-	 *
-	 * @var Entry
-	 */
+	/** @var Entry */
 	private $entry;
 
 	/**
@@ -62,40 +47,21 @@ final class Entry_Closer {
 	 */
 	private $transactions;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
 	/**
-	 * Receives `warning`, `log` or `debug`, and the message.
-	 *
-	 * @var callable
-	 */
-	private $output;
-
-	/**
 	 * Settles what ran since the filter last returned; may throw.
+	 *
+	 * The settling belongs to the recorder's filter, which keeps the
+	 * statement that has not been settled yet.
 	 *
 	 * @var callable
 	 */
 	private $catch_up;
 
-	/**
-	 * The before-images of the command.
-	 *
-	 * @var Before_Image
-	 */
-	private $rows;
-
-	/**
-	 * Reads after-images and runs the checks of the closing step; never throws.
-	 *
-	 * @var callable
-	 */
-	private $final_checks;
+	/** @var Row_Recorder */
+	private $row_recorder;
 
 	/**
 	 * Whether a closing write asked for one more closing write at the end of the shutdown queue.
@@ -118,11 +84,7 @@ final class Entry_Closer {
 	 */
 	private $reported = false;
 
-	/**
-	 * Deletes old entries after the closing write.
-	 *
-	 * @var Retention
-	 */
+	/** @var Retention */
 	private $retention;
 
 	/**
@@ -145,27 +107,21 @@ final class Entry_Closer {
 	 * @since 1.0.0
 	 *
 	 * @param \wpdb             $database     The database connection.
-	 * @param Journal           $journal      The journal.
 	 * @param Entry             $entry        The entry.
 	 * @param Transaction_State $transactions What is known about transactions.
 	 * @param Package_Queries   $queries      Sends the package's queries.
-	 * @param callable          $output       Receives `warning`, `log` or `debug` and a message.
-	 * @param callable          $catch_up     Settles what ran since the filter last returned.
-	 * @param Before_Image      $rows         The before-images of the command.
-	 * @param callable          $final_checks Reads after-images and runs the checks of the closing step, given the
-	 *                                        entry id; called after the last ROLLBACK, before the closing write.
+	 * @param Row_Recorder      $row_recorder Reads after-images and runs the checks of the closing step,
+	 *                                        after the last ROLLBACK and before the closing write.
 	 * @param Retention         $retention    Deletes old entries after the closing write.
+	 * @param callable          $catch_up     Settles what ran since the filter last returned.
 	 */
-	public function __construct( $database, Journal $journal, Entry $entry, Transaction_State $transactions, Package_Queries $queries, callable $output, callable $catch_up, Before_Image $rows, callable $final_checks, Retention $retention ) {
-		$this->retention    = $retention;
-		$this->rows         = $rows;
-		$this->final_checks = $final_checks;
+	public function __construct( $database, Entry $entry, Transaction_State $transactions, Package_Queries $queries, Row_Recorder $row_recorder, Retention $retention, callable $catch_up ) {
 		$this->database     = $database;
-		$this->journal      = $journal;
 		$this->entry        = $entry;
 		$this->transactions = $transactions;
 		$this->queries      = $queries;
-		$this->output       = $output;
+		$this->row_recorder = $row_recorder;
+		$this->retention    = $retention;
 		$this->catch_up     = $catch_up;
 	}
 
@@ -238,20 +194,16 @@ final class Entry_Closer {
 		}
 
 		$this->entry->mark_closed();
-		$this->output( 'debug', 'A transaction may be open: the entry is written into it and closed again at the end of the shutdown queue.' );
+		$this->entry->debug( 'A transaction may be open: the entry is written into it and closed again at the end of the shutdown queue.' );
 		$created_now = null === $this->entry->id();
 		if ( ! $created_now || $this->entry->create() ) {
 			// The final ROLLBACK removes a row created here unless the command commits first.
 			$this->entry_created_in_transaction = $created_now;
 			try {
-				$this->queries->run(
-					function () {
-						$this->journal->close_entry( $this->entry->id(), gmdate( 'Y-m-d H:i:s' ), Journal::STATUS_PARTIAL, $this->entry->reasons(), $this->entry->excluded_count(), $this->rows->written_row_count(), $this->rows->written_byte_count() );
-					}
-				);
+				$this->entry->write_closing_state( Journal::STATUS_PARTIAL );
 			} catch ( Throwable $close_error ) {
 				// close_again() tries once more and warns if it fails too.
-				$this->output( 'debug', 'The closing write inside the transaction failed: ' . Entry::error_text( $close_error ) );
+				$this->entry->debug( 'The closing write inside the transaction failed: ' . Entry::error_text( $close_error ) );
 			}
 		}
 		$this->register_final_close();
@@ -329,15 +281,12 @@ final class Entry_Closer {
 				if ( ! $transaction_seen ) {
 					// Autocommit was turned off past the filter: the held rows may belong to writes the ROLLBACK took back,
 					// and journal rows written since then went with it. The entry cannot be complete.
-					$dropped = $this->rows->drop_held();
-					$this->output( 'debug', sprintf( 'Autocommit was off at close without a transaction the recorder saw, %d held rows dropped: partial (transaction).', $dropped ) );
+					$dropped = $this->entry->drop_held_rows();
+					$this->entry->count_rows_from_journal();
+					$this->entry->debug( sprintf( 'Autocommit was off at close without a transaction the recorder saw, %d held rows dropped: partial (transaction).', $dropped ) );
 					$this->entry->add_reasons( array( Statement::REASON_TRANSACTION ) );
 				}
-				if ( $this->entry_created_in_transaction && ! $this->queries->run(
-					function () {
-						return $this->journal->entry_exists( $this->entry->id() );
-					}
-				) ) {
+				if ( $this->entry_created_in_transaction && ! $this->entry->row_exists() ) {
 					// The row was created inside the transaction the ROLLBACK removed.
 					$this->entry->forget_id();
 				}
@@ -355,16 +304,12 @@ final class Entry_Closer {
 		// Held rows belong to writes made while no transaction could be open, which committed on their own.
 		$this->entry->write_held_rows_at_close();
 		// After the last ROLLBACK, so that the after-images describe what stays.
-		call_user_func( $this->final_checks, $this->entry->id() );
+		$this->row_recorder->final_checks( $this->entry->id() );
 		$reasons = $this->entry->reasons();
 		$status  = array() === $reasons ? Journal::STATUS_READY : Journal::STATUS_PARTIAL;
 
 		try {
-			$this->queries->run(
-				function () use ( $status, $reasons ) {
-					$this->journal->close_entry( $this->entry->id(), gmdate( 'Y-m-d H:i:s' ), $status, $reasons, $this->entry->excluded_count(), $this->rows->written_row_count(), $this->rows->written_byte_count() );
-				}
-			);
+			$this->entry->write_closing_state( $status );
 			$this->entry->note_reasons_stored();
 			if ( $roll_back ) {
 				$this->queries->run_fixed( 'COMMIT' );
@@ -379,8 +324,7 @@ final class Entry_Closer {
 
 		if ( ! $this->reported ) {
 			$this->reported = true;
-			$this->output(
-				'log',
+			$this->entry->report(
 				array() === $reasons
 					? sprintf( 'Recorded as undo entry %d.', $this->entry->id() )
 					: sprintf( 'Recorded as undo entry %d (partial: %s).', $this->entry->id(), implode( ', ', $reasons ) )
@@ -405,11 +349,11 @@ final class Entry_Closer {
 		try {
 			$deleted = $this->queries->run(
 				function () {
-					return $this->retention->prune( $this->journal, time() );
+					return $this->retention->prune( $this->entry->journal(), time() );
 				}
 			);
 			if ( $deleted['entries'] > 0 || $deleted['rows'] > 0 ) {
-				$this->output( 'debug', sprintf( 'Deleted %d entries and %d rows older than %d days.', $deleted['entries'], $deleted['rows'], Retention::DAYS ) );
+				$this->entry->debug( sprintf( 'Deleted %d entries and %d rows older than %d days.', $deleted['entries'], $deleted['rows'], Retention::DAYS ) );
 			}
 		} catch ( Throwable $prune_error ) {
 			$this->entry->warn_once( 'prune', sprintf( Retention::FAILURE_WARNING, (int) $prune_error->getCode() ) );
@@ -429,7 +373,7 @@ final class Entry_Closer {
 	 */
 	public function close_with_memory_margin( bool $normal_end ) {
 		$original_limit = (string) ini_get( 'memory_limit' );
-		$limit_bytes    = self::bytes( $original_limit );
+		$limit_bytes    = Recording_Limits::memory_limit_bytes( $original_limit );
 		$raised         = false;
 		if ( $limit_bytes > 0 ) {
 			// phpcs:ignore WordPress.PHP.IniSet.memory_limit_Disallowed -- Raised for the closer only and set back below.
@@ -450,35 +394,6 @@ final class Entry_Closer {
 				ini_set( 'memory_limit', $original_limit );
 			}
 		}
-	}
-
-	/**
-	 * A memory_limit value in bytes, or 0 for no limit or a value that cannot be read.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string $memory_limit The ini value, such as `128M`.
-	 * @return int
-	 */
-	public static function bytes( string $memory_limit ): int {
-		$memory_limit = trim( $memory_limit );
-		if ( '' === $memory_limit || '-1' === $memory_limit ) {
-			return 0;
-		}
-
-		$number = (int) $memory_limit;
-		switch ( strtolower( substr( $memory_limit, -1 ) ) ) {
-			case 'g':
-				$number *= 1024;
-				// Falls through.
-			case 'm':
-				$number *= 1024;
-				// Falls through.
-			case 'k':
-				$number *= 1024;
-		}
-
-		return max( 0, $number );
 	}
 
 	/**
@@ -510,15 +425,5 @@ final class Entry_Closer {
 		}
 
 		return '1' !== (string) $autocommit;
-	}
-
-	/**
-	 * Sends a message to the output.
-	 *
-	 * @param string $kind    `warning`, `log` or `debug`.
-	 * @param string $message The text.
-	 */
-	private function output( string $kind, string $message ) {
-		call_user_func( $this->output, $kind, $message );
 	}
 }

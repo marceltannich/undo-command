@@ -11,13 +11,13 @@ require_once __DIR__ . '/Recording_Test_Case.php';
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Test statements on test tables named by the test itself.
 
 /**
- * Adversarial checks of the core promise: an entry that closes `ready`
+ * Checks of the core promise: an entry that closes `ready`
  * holds, for every row the command changed, a before-image equal to the
  * row before the command and an after-hash of the row as the command left
  * it. Each test takes a snapshot of the table, runs statements through the
  * real wpdb, and compares the journal with both snapshots.
  */
-final class Before_Image_Adversarial_Test extends Recording_Test_Case {
+final class Ready_Entry_Completeness_Test extends Recording_Test_Case {
 
 	/**
 	 * Every row of a table, keyed by its pk_json.

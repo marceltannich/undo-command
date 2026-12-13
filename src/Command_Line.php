@@ -170,10 +170,6 @@ final class Command_Line {
 
 	/**
 	 * The length of the valid UTF-8 sequence at $offset, or 0 when the bytes there are not one.
-	 *
-	 * @param string $text   Any bytes.
-	 * @param int    $offset Where the sequence starts.
-	 * @return int
 	 */
 	private static function utf8_sequence_length( string $text, int $offset ): int {
 		$length = strlen( $text );
@@ -284,7 +280,6 @@ final class Command_Line {
 	 * @param string $name      The argument name.
 	 * @param mixed  $value     The value.
 	 * @param bool   $sensitive Whether the synopsis marks the argument sensitive.
-	 * @return string
 	 */
 	private static function associative_part( string $name, $value, bool $sensitive ): string {
 		$shown_name = self::valid_utf8( $name );
@@ -303,9 +298,6 @@ final class Command_Line {
 
 	/**
 	 * A value as it is stored: valid UTF-8, secrets inside it masked, quoted when needed.
-	 *
-	 * @param string $value The value as typed.
-	 * @return string
 	 */
 	private static function shown_value( string $value ): string {
 		return self::shell_word( self::without_named_secrets( self::without_url_user_information( self::valid_utf8( $value ) ) ) );
@@ -313,9 +305,6 @@ final class Command_Line {
 
 	/**
 	 * Whether a name or argument contains one of the secret words.
-	 *
-	 * @param string $text The name or argument.
-	 * @return bool
 	 */
 	private static function looks_like_secret( string $text ): bool {
 		$lower_text = strtolower( $text );
@@ -336,9 +325,6 @@ final class Command_Line {
 	 * even `://`. The user information therefore reaches up to the last `@`
 	 * before the next whitespace; when there is none, as with a space in the
 	 * password, up to the last `@` before the next `//` or the end.
-	 *
-	 * @param string $text An argument or value.
-	 * @return string
 	 */
 	private static function without_url_user_information( string $text ): string {
 		if ( false === strpos( $text, '//' ) || false === strpos( $text, '@' ) ) {
@@ -383,9 +369,6 @@ final class Command_Line {
 	 * string of a URL, any other value ends at `&`, `;` or `#`. Everywhere
 	 * else it runs to the end of the argument, because passwords contain `;`
 	 * and `&` and the end of the value is not known.
-	 *
-	 * @param string $text An argument or value.
-	 * @return string
 	 */
 	private static function without_named_secrets( string $text ): string {
 		if ( ( false === strpos( $text, '=' ) && false === strpos( $text, ':' ) ) || ! self::looks_like_secret( $text ) ) {
@@ -411,7 +394,6 @@ final class Command_Line {
 	 *
 	 * @param string $text       Part of an argument.
 	 * @param string $value_ends Characters that end an unquoted value.
-	 * @return string
 	 */
 	private static function masked_named_secrets( string $text, string $value_ends ): string {
 		$unquoted_value = '' === $value_ends ? '.*+' : '[^' . preg_quote( $value_ends, '/' ) . ']*+';
@@ -425,9 +407,6 @@ final class Command_Line {
 
 	/**
 	 * Quotes a value for the shell when it contains anything beyond a safe set of bytes.
-	 *
-	 * @param string $value The value.
-	 * @return string
 	 */
 	private static function shell_word( string $value ): string {
 		if ( '' !== $value && strlen( $value ) === strspn( $value, self::UNQUOTED_BYTES ) ) {

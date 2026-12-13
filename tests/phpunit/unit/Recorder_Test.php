@@ -1032,4 +1032,31 @@ final class Recorder_Test extends TestCase {
 		$this->assertSame( 0, $this->recorder->excluded_count() );
 		$this->assertSame( array( Statement::REASON_UNSUPPORTED_STATEMENT ), $this->recorder->reasons() );
 	}
+
+	/**
+	 * The session check runs inside the package's own query wrapper, which
+	 * puts wpdb's `last_error` back to the command's value. The warning must
+	 * name the session query's own error, not the command's previous one,
+	 * which can hold values.
+	 */
+	public function test_a_failed_session_check_names_its_own_error_and_not_the_commands_previous_error() {
+		$this->database->failure = static function ( $query ) {
+			if ( 0 === strpos( $query, 'SELECT ID FROM wp_users' ) ) {
+				return "Unknown column 'alice-private@example.com' in 'where clause'";
+			}
+			if ( false !== strpos( $query, '@@SESSION.sql_mode' ) ) {
+				return 'Lost connection to MySQL server during query';
+			}
+			return null;
+		};
+
+		// A read that fails, with a value in its error (a double-quoted value under ANSI_QUOTES, for example).
+		$this->database->query( 'SELECT ID FROM wp_users WHERE user_email = "alice-private@example.com"' );
+		$this->database->query( "UPDATE wp_options SET option_value = 'x' WHERE option_name = 'blogname'" );
+		$this->recorder->close();
+
+		$warnings = implode( "\n", $this->output_of_kind( 'warning' ) );
+		$this->assertStringContainsString( 'Lost connection', $warnings );
+		$this->assertStringNotContainsString( 'alice-private@example.com', $warnings );
+	}
 }

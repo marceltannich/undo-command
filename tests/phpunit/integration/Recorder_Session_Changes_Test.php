@@ -2,88 +2,46 @@
 
 namespace Tannich\Undo_Command\Tests\Integration;
 
-use Tannich\Undo_Command\Command;
+require_once __DIR__ . '/Recording_Test_Case.php';
+
+use Tannich\Undo_Command\Undo_Command;
 use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Statement;
-use WP_UnitTestCase;
 
 /**
- * Adversarial tests for the recorder's session check, its exclusions and its
- * transaction tracking, against the real wpdb on MySQL and MariaDB.
- *
- * Like Recorder_Test, set_up() commits the test case's transaction and turns
- * autocommit on, and tear_down() removes what a test wrote.
+ * The recorder's session check, its exclusions and its transaction tracking
+ * when the session changes, against the real wpdb on MySQL and MariaDB.
  */
-final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
+final class Recorder_Session_Changes_Test extends Recording_Test_Case {
 
 	const TEST_OPTION    = 'undo_recorder_test_value';
 	const RENAMED_OPTION = 'undo_recorder_test_renamed';
 	const TRANSIENT      = '_transient_undo_recorder_test';
 
-	private $output = array();
-
-	private $recorders = array();
-
-	private $session_before;
-
 	public function set_up() {
 		parent::set_up();
 		global $wpdb;
 
-		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
-		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
-		$wpdb->query( 'COMMIT' );
-		$wpdb->query( 'SET autocommit = 1' );
-
-		$this->session_before = $wpdb->get_row( 'SELECT @@SESSION.sql_mode AS sql_mode', ARRAY_A );
-		( new Journal_Schema( $wpdb ) )->install();
 		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", self::TEST_OPTION, 'before' ) );
-		$this->output = array();
 	}
 
 	public function tear_down() {
 		global $wpdb;
 
+		// Closed first, so that the clean-up below is not recorded.
 		foreach ( $this->recorders as $recorder ) {
-			$recorder->close();
-			remove_filter( 'query', array( $recorder, 'filter_query' ), PHP_INT_MAX );
+			$this->stop_recorder( $recorder );
 		}
-		$this->recorders = array();
-
 		$wpdb->query( 'UNLOCK TABLES' );
 		$wpdb->query( 'ROLLBACK' );
-		$wpdb->query( 'SET autocommit = 1' );
-		$wpdb->query( $wpdb->prepare( 'SET SESSION sql_mode = %s', $this->session_before['sql_mode'] ) );
-		$wpdb->set_charset( $wpdb->dbh );
 		$wpdb->query( 'DROP PROCEDURE IF EXISTS undo_test_open_transaction' );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN (%s, %s, %s, %s)", self::TEST_OPTION, self::RENAMED_OPTION, Command::ENABLED_OPTION, self::TRANSIENT ) );
-		wp_cache_flush();
-
-		$journal = new Journal( $wpdb );
-		foreach ( array( $journal->entries_table(), $journal->rows_table() ) as $table_name ) {
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Identifier quoted by the helper.
-			$wpdb->query( 'DROP TABLE IF EXISTS ' . Statement::quote_identifier( $table_name ) );
-		}
 		parent::tear_down();
-	}
 
-	private function started_recorder( $command_line = 'eval ***' ) {
-		global $wpdb;
-
-		$recorder = new Recorder(
-			$wpdb,
-			new Journal( $wpdb ),
-			function ( $kind, $message ) {
-				$this->output[] = array( $kind, $message );
-			}
-		);
-		$recorder->begin( $command_line );
-		$recorder->attach();
-		$this->recorders[] = $recorder;
-
-		return $recorder;
+		// After the base class turned autocommit back on, so that the delete is not rolled back.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN (%s, %s, %s, %s)", self::TEST_OPTION, self::RENAMED_OPTION, Undo_Command::ENABLED_OPTION, self::TRANSIENT ) );
+		wp_cache_flush();
 	}
 
 	private function warnings() {
@@ -108,28 +66,10 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		return $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::TEST_OPTION ) );
 	}
 
-	private function entries() {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Identifier quoted by the helper.
-		return $wpdb->get_results( 'SELECT * FROM ' . Statement::quote_identifier( ( new Journal( $wpdb ) )->entries_table() ) . ' ORDER BY id', ARRAY_A );
-	}
-
 	private function committed_entry_column( $column ) {
 		global $wpdb;
 
-		$host   = DB_HOST;
-		$port   = null;
-		$socket = null;
-		if ( preg_match( '/^(.*):(\d+)$/', $host, $matches ) ) {
-			$host = $matches[1];
-			$port = (int) $matches[2];
-		} elseif ( preg_match( '/^(.*):(\/.+)$/', $host, $matches ) ) {
-			$host   = $matches[1];
-			$socket = $matches[2];
-		}
-		// phpcs:ignore WordPress.DB.RestrictedClasses.mysql__mysqli -- Needs a connection that is not wpdb's.
-		$connection = new \mysqli( $host, DB_USER, DB_PASSWORD, DB_NAME, $port, $socket );
+		$connection = $this->second_connection();
 		$result     = $connection->query( 'SELECT ' . $column . ' FROM ' . Statement::quote_identifier( ( new Journal( $wpdb ) )->entries_table() ) . ' ORDER BY id' );
 		$this->assertNotFalse( $result, $connection->error );
 		$row = $result->fetch_row();
@@ -340,7 +280,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 	public function test_a_command_line_with_bytes_that_are_not_utf8_is_still_recorded() {
 		global $wpdb;
 		// A value typed in a latin1 terminal: "été" as bytes E9 74 E9.
-		$recorder = $this->started_recorder( "option update undo_recorder_test_value '\xE9t\xE9'" );
+		$recorder = $this->started_recorder( null, "option update undo_recorder_test_value '\xE9t\xE9'" );
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", 'after', self::TEST_OPTION ) );
 		$recorder->close();
 
@@ -350,7 +290,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 
 	public function test_a_command_line_longer_than_the_text_column_is_still_recorded() {
 		global $wpdb;
-		$recorder = $this->started_recorder( 'option update undo_recorder_test_value ' . str_repeat( 'a', 70000 ) );
+		$recorder = $this->started_recorder( null, 'option update undo_recorder_test_value ' . str_repeat( 'a', 70000 ) );
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", 'after', self::TEST_OPTION ) );
 		$recorder->close();
 
@@ -402,7 +342,7 @@ final class Recorder_Session_Adversarial_Test extends WP_UnitTestCase {
 		$recorder->close();
 		remove_filter( 'query', $tagger, PHP_INT_MAX );
 
-		$this->assertSame( 1, $recorder->excluded_count(), 'One excluded statement ran; observing it again after it ran also means a second before-image in goal 007.' );
+		$this->assertSame( 1, $recorder->excluded_count(), 'One excluded statement ran; observing it a second time after it ran would count it twice and, for a recorded write, read a second before-image.' );
 	}
 
 	// the narrowed rule for statements of class `other` that start with SET.

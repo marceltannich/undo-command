@@ -12,19 +12,7 @@ use RuntimeException;
 /**
  * Compares the current state of recorded rows with the state the command left.
  *
- * See docs/design.md "Conflicts". Each updated or inserted row is read by
- * primary key with the column list of the after-image and hashed with the
- * same function, so any change to any column counts. A deleted row
- * conflicts when a newer row holds its primary key, a unique index or a
- * logical key (Reused_Keys). The reads are bounded as the after-image
- * reads are: per 500 keys, one read of the keys that exist and their size,
- * then the rows in groups of at most 8 MB and 50,000 values, under the
- * memory guard. Inside the restore's transaction the reads lock the rows
- * (`FOR UPDATE`), so that nothing can change them between the check and
- * the write. A key that does not exist is locked as well under
- * REPEATABLE-READ and SERIALIZABLE, so that no row with it can be inserted
- * before the COMMIT; under other isolation levels it is not, which is why
- * Restore_Session refuses them before anything is written.
+ * See docs/design.md "Conflicts".
  *
  * @since 1.0.0
  */
@@ -58,25 +46,13 @@ final class Conflicts {
 	 */
 	const LOGICAL_KEY_REUSED = 'logical_key_reused';
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
-	/**
-	 * The memory guard.
-	 *
-	 * @var Recording_Limits
-	 */
+	/** @var Recording_Limits */
 	private $limits;
 
 	/**
@@ -93,11 +69,7 @@ final class Conflicts {
 	 */
 	private $read_room;
 
-	/**
-	 * Finds newer rows under the keys of deleted rows.
-	 *
-	 * @var Reused_Keys
-	 */
+	/** @var Reused_Keys */
 	private $reused_keys;
 
 	/**
@@ -256,7 +228,7 @@ final class Conflicts {
 				if ( ! isset( $keys[ $pk_json ] ) ) {
 					continue;
 				}
-				if ( Before_Image::group_is_full( $group, $group_bytes, $row_bytes, $details ) ) {
+				if ( Recording_Limits::group_is_full( $group, $group_bytes, $row_bytes, $details ) ) {
 					$this->hash_group( $quoted_table, $details, $group, $group_bytes, $locking, $hashes );
 					$group       = array();
 					$group_bytes = 0;
@@ -283,7 +255,7 @@ final class Conflicts {
 	 * @throws RuntimeException When the memory guard stops the read or the read fails.
 	 */
 	private function hash_group( string $quoted_table, array $details, array $group, int $group_bytes, bool $locking, array &$hashes ) {
-		if ( $this->limits->memory_would_be_close( Before_Image::fetch_memory( $details, count( $group ), $group_bytes ) ) ) {
+		if ( $this->limits->memory_would_be_close( Recording_Limits::fetch_memory( $details, count( $group ), $group_bytes ) ) ) {
 			throw new RuntimeException( "PHP's memory limit is too close to read the current rows" );
 		}
 		foreach ( $this->read( $quoted_table, $details, array_values( $group ), 'row', $locking ) as $row ) {
@@ -303,7 +275,6 @@ final class Conflicts {
 	 * @param string  $select       `bytes` or `row`, see Key_Queries::by_key_query().
 	 * @param bool    $locking      Whether to add FOR UPDATE.
 	 * @throws RuntimeException When a read fails, or the query for one key alone does not fit.
-	 * @return array[]
 	 */
 	private function read( string $quoted_table, array $details, array $keys, string $select, bool $locking ): array {
 		$query = Key_Queries::by_key_query( $this->database, $quoted_table, $details, $keys, $select, $this->results_charset ) . ( $locking ? ' FOR UPDATE' : '' );

@@ -110,25 +110,13 @@ final class Recorder {
 	 */
 	private static $start_attempted = false;
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * The journal.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
-	/**
-	 * Receives output: `warning`, `log` or `debug`, and the message.
-	 *
-	 * @var callable
-	 */
+	/** @var Output */
 	private $output;
 
 	/**
@@ -145,32 +133,16 @@ final class Recorder {
 	 */
 	private $queries;
 
-	/**
-	 * The session tracking.
-	 *
-	 * @var Session
-	 */
+	/** @var Session */
 	private $session;
 
-	/**
-	 * The entry.
-	 *
-	 * @var Entry
-	 */
+	/** @var Entry */
 	private $entry;
 
-	/**
-	 * The two-step close.
-	 *
-	 * @var Entry_Closer
-	 */
+	/** @var Entry_Closer */
 	private $closer;
 
-	/**
-	 * Records the rows of updates and deletes.
-	 *
-	 * @var Row_Recorder
-	 */
+	/** @var Row_Recorder */
 	private $row_recorder;
 
 	/**
@@ -210,7 +182,7 @@ final class Recorder {
 	public function __construct( $database, Journal $journal, $output = null, $limits = null, $retention = null, $counts = null ) {
 		$this->database     = $database;
 		$this->journal      = $journal;
-		$this->output       = null === $output ? Output::wp_cli() : $output;
+		$this->output       = null === $output ? Output::wp_cli() : new Output( $output );
 		$this->transactions = new Transaction_State();
 		$this->sent         = new Sent_Statements();
 		$this->pending      = new Pending_Statement();
@@ -219,27 +191,22 @@ final class Recorder {
 		$limits             = null === $limits ? new Recording_Limits() : $limits;
 		$rows               = new Before_Image( $database, $journal, $this->queries, $limits );
 		$this->entry        = new Entry( $database, $journal, $this->transactions, $this->session, $this->queries, $this->output, $rows );
-		$this->row_recorder = new Row_Recorder( $database, $this->queries, $this->session, $this->entry, $this->transactions, $rows, new After_Image( $journal, $this->queries, $limits, $rows ), $this->output, $counts );
+		$this->row_recorder = new Row_Recorder( $database, $this->queries, $this->session, $this->entry, $this->transactions, $rows, new After_Image( $journal, $this->queries, $limits, $rows ), $counts );
 		$this->closer       = new Entry_Closer(
 			$database,
-			$journal,
 			$this->entry,
 			$this->transactions,
 			$this->queries,
-			$this->output,
+			$this->row_recorder,
+			null === $retention ? new Retention() : $retention,
 			function () {
 				$this->catch_up();
-			},
-			$rows,
-			function ( int $entry_id ) {
-				$this->row_recorder->final_checks( $entry_id );
-			},
-			null === $retention ? new Retention() : $retention
+			}
 		);
-		$this->router       = new Statement_Router( $database, $journal, $this->session, $this->entry, $this->transactions, $this->row_recorder, $this->closer, $this->sent, $this->output );
+		$this->router       = new Statement_Router( $database, $journal, $this->session, $this->entry, $this->transactions, $this->row_recorder, $this->closer, $this->sent );
 		$this->queries->send_deferred_reasons_to(
 			function ( array $reasons ) {
-				$this->output( 'debug', sprintf( 'A statement ran inside a package query: partial (%s).', implode( ', ', $reasons ) ) );
+				$this->output->debug( sprintf( 'A statement ran inside a package query: partial (%s).', implode( ', ', $reasons ) ) );
 				$this->entry->add_reasons( $reasons );
 			}
 		);
@@ -301,9 +268,9 @@ final class Recorder {
 	 * @return Recorder|null The started recorder, or null when this command is not recorded.
 	 */
 	public static function start_if_enabled( $database, array $arguments, array $assoc_args, array $extra_config, $output = null, $raw_arguments = null ) {
-		$output = null === $output ? Output::wp_cli() : $output;
+		$messages = null === $output ? Output::wp_cli() : new Output( $output );
 
-		$option_value = is_multisite() ? get_site_option( Command::ENABLED_OPTION ) : get_option( Command::ENABLED_OPTION );
+		$option_value = is_multisite() ? get_site_option( Undo_Command::ENABLED_OPTION ) : get_option( Undo_Command::ENABLED_OPTION );
 		$config_value = isset( $extra_config['env'] ) && is_array( $extra_config['env'] ) && array_key_exists( 'WP_CLI_UNDO', $extra_config['env'] )
 			? $extra_config['env']['WP_CLI_UNDO']
 			: null;
@@ -314,13 +281,13 @@ final class Recorder {
 			$config_value,
 			$arguments,
 			static function () use ( $database ) {
-				return Command::site_refusal_reason( $database );
+				return Undo_Command::site_refusal_reason( $database );
 			}
 		);
 		if ( '' !== $decision['warning'] ) {
-			$output( 'warning', $decision['warning'] );
+			$messages->warning( $decision['warning'] );
 		}
-		$output( 'debug', $decision['debug'] );
+		$messages->debug( $decision['debug'] );
 		if ( ! $decision['record'] ) {
 			return null;
 		}
@@ -477,7 +444,7 @@ final class Recorder {
 			}
 		} catch ( InvalidArgumentException $refused_identifier ) {
 			// Statement::quote_identifier() refused a name for a package query.
-			$this->output( 'debug', 'An identifier could not be quoted: partial (unsupported_statement).' );
+			$this->output->debug( 'An identifier could not be quoted: partial (unsupported_statement).' );
 			$this->entry->add_reasons( array( Statement::REASON_UNSUPPORTED_STATEMENT ) );
 		} catch ( Throwable $recorder_error ) {
 			// "When unsure it is open": the journal writes wait.
@@ -507,7 +474,7 @@ final class Recorder {
 			if ( ! $this->router->ensure_checked() ) {
 				return;
 			}
-			$this->output( 'debug', 'A wp db command that bypasses the recorder runs: partial (bypass_command).' );
+			$this->output->debug( 'A wp db command that bypasses the recorder runs: partial (bypass_command).' );
 			$this->entry->add_reasons( array( self::REASON_BYPASS_COMMAND ) );
 		} catch ( InvalidArgumentException $refused_identifier ) {
 			$this->entry->add_reasons( array( self::REASON_BYPASS_COMMAND, Statement::REASON_UNSUPPORTED_STATEMENT ) );
@@ -598,7 +565,7 @@ final class Recorder {
 		}
 		if ( $this->pending->was_refused( $this->last_query(), Database_State::last_query_was_refused( $this->database ) ) ) {
 			// It never reached the server: no counts to check, no effect to apply; its rows are unchanged.
-			$this->output( 'debug', 'wpdb refused the last statement after its text check; it did not run.' );
+			$this->output->debug( 'wpdb refused the last statement after its text check; it did not run.' );
 			$this->pending->forget();
 			$this->row_recorder->forget_pending_check();
 		}
@@ -621,8 +588,6 @@ final class Recorder {
 
 	/**
 	 * What wpdb's `last_query` holds now, '' for none.
-	 *
-	 * @return string
 	 */
 	private function last_query(): string {
 		return isset( $this->database->last_query ) ? (string) $this->database->last_query : '';
@@ -659,7 +624,7 @@ final class Recorder {
 			return;
 		}
 
-		$this->output( 'debug', sprintf( '%s: changed by a filter after the recorder.', Statement_Router::label( $statement ) ) );
+		$this->output->debug( sprintf( '%s: changed by a filter after the recorder.', Statement_Router::label( $statement ) ) );
 		if ( $this->entry->is_closed() ) {
 			$this->router->observe_late( $statement );
 		} else {
@@ -673,8 +638,6 @@ final class Recorder {
 	 * A package query ends with Journal::QUERY_MARKER. Anything else was sent
 	 * by another `query` filter while a package query passed it, and the
 	 * guard would hide it.
-	 *
-	 * @param mixed $query The statement.
 	 */
 	private function note_statement_during_own_query( $query ) {
 		if ( ! is_string( $query ) || $this->queries->is_own( $query ) ) {
@@ -698,8 +661,6 @@ final class Recorder {
 	 * recorder and WordPress's hook object, is the one that sent the
 	 * statement. A direct apply_filters() with no wpdb object finds another
 	 * object or none. Only statements that are not reads pay for this look.
-	 *
-	 * @return bool
 	 */
 	private function sent_by_own_connection(): bool {
 		foreach ( debug_backtrace( DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS, self::CALLER_FRAMES ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Finds the wpdb object that sent the statement.
@@ -735,15 +696,5 @@ final class Recorder {
 		if ( Statement::OTHER === $statement->get_class() || Statement::TRANSACTION === $statement->get_class() ) {
 			$this->session->mark_stale();
 		}
-	}
-
-	/**
-	 * Sends a message to the output.
-	 *
-	 * @param string $kind    `warning`, `log` or `debug`.
-	 * @param string $message The text.
-	 */
-	private function output( string $kind, string $message ) {
-		call_user_func( $this->output, $kind, $message );
 	}
 }

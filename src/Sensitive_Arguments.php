@@ -108,9 +108,6 @@ final class Sensitive_Arguments {
 
 	/**
 	 * Whether the YAML block of an argument says `sensitive: true`.
-	 *
-	 * @param mixed $argument_settings What DocParser returned.
-	 * @return bool
 	 */
 	private static function is_sensitive( $argument_settings ): bool {
 		return is_array( $argument_settings ) && ! empty( $argument_settings['sensitive'] );

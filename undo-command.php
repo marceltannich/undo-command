@@ -46,7 +46,7 @@ spl_autoload_register(
 	}
 );
 
-WP_CLI::add_command( 'undo', Tannich\Undo_Command\Command::class );
+WP_CLI::add_command( 'undo', Tannich\Undo_Command\Undo_Command::class );
 
 // Registers the shutdown closer now, before WordPress registers its fatal
 // error handler, and starts recording in after_wp_load when it is enabled.

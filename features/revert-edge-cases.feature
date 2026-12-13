@@ -7,7 +7,7 @@ Feature: wp undo revert under interruption, lost connections, locks and server d
   Background:
     Given a WP install
     And I try `wp undo enable`
-    And a wp-content/mu-plugins/undo-qa-faults.php file:
+    And a wp-content/mu-plugins/undo-test-faults.php file:
       """
       <?php
       // Matches the restore's statements by a piece of their text, after every
@@ -18,13 +18,13 @@ Feature: wp undo revert under interruption, lost connections, locks and server d
           global $wpdb;
           static $done = array();
 
-          $kill_at = getenv( 'UNDO_QA_KILL_AT' );
+          $kill_at = getenv( 'UNDO_TEST_KILL_AT' );
           if ( $kill_at && false !== strpos( $query, $kill_at ) ) {
             // The process dies as on a power cut or an OOM kill: no shutdown, no ROLLBACK.
             posix_kill( getmypid(), SIGKILL );
           }
 
-          $drop_at = getenv( 'UNDO_QA_DROP_AT' );
+          $drop_at = getenv( 'UNDO_TEST_DROP_AT' );
           if ( $drop_at && empty( $done['drop'] ) && false !== strpos( $query, $drop_at ) ) {
             $done['drop'] = true;
             list( $host, $port ) = array_pad( explode( ':', DB_HOST, 2 ), 2, '3306' );
@@ -34,14 +34,14 @@ Feature: wp undo revert under interruption, lost connections, locks and server d
             usleep( 200000 );
           }
 
-          $lock_at = getenv( 'UNDO_QA_LOCK_AT' );
+          $lock_at = getenv( 'UNDO_TEST_LOCK_AT' );
           if ( $lock_at && empty( $done['lock'] ) && false !== strpos( $query, $lock_at ) ) {
             $done['lock'] = true;
             list( $host, $port ) = array_pad( explode( ':', DB_HOST, 2 ), 2, '3306' );
             // Held until the process ends: another client that keeps a row locked.
-            $GLOBALS['undo_qa_locker'] = mysqli_connect( $host, DB_USER, DB_PASSWORD, DB_NAME, (int) $port );
-            mysqli_query( $GLOBALS['undo_qa_locker'], 'START TRANSACTION' );
-            mysqli_query( $GLOBALS['undo_qa_locker'], 'SELECT * FROM wp_undo_example WHERE id = 1 FOR UPDATE' );
+            $GLOBALS['undo_test_locker'] = mysqli_connect( $host, DB_USER, DB_PASSWORD, DB_NAME, (int) $port );
+            mysqli_query( $GLOBALS['undo_test_locker'], 'START TRANSACTION' );
+            mysqli_query( $GLOBALS['undo_test_locker'], 'SELECT * FROM wp_undo_example WHERE id = 1 FOR UPDATE' );
             mysqli_query( $wpdb->dbh, 'SET SESSION innodb_lock_wait_timeout = 1' );
           }
           return $query;
@@ -57,7 +57,7 @@ Feature: wp undo revert under interruption, lost connections, locks and server d
     And I run `wp db query "CHECKSUM TABLE wp_undo_example" --skip-column-names`
     Then save STDOUT as {CHECKSUM_AFTER_COMMAND}
 
-    When I try `env UNDO_QA_KILL_AT='<statement>' wp undo last --yes`
+    When I try `env UNDO_TEST_KILL_AT='<statement>' wp undo last --yes`
     Then STDOUT should not contain:
       """
       Success
@@ -97,7 +97,7 @@ Feature: wp undo revert under interruption, lost connections, locks and server d
     And I run `wp db query "CHECKSUM TABLE wp_undo_example" --skip-column-names`
     Then save STDOUT as {CHECKSUM_AFTER_COMMAND}
 
-    When I try `env UNDO_QA_DROP_AT='<statement>' wp undo last --yes`
+    When I try `env UNDO_TEST_DROP_AT='<statement>' wp undo last --yes`
     Then the return code should be 1
     And STDOUT should not contain:
       """
@@ -127,7 +127,7 @@ Feature: wp undo revert under interruption, lost connections, locks and server d
 
   Scenario: A row locked by another client makes the locking read time out, and nothing is changed
     When I run `wp eval 'global $wpdb; $wpdb->query( "UPDATE wp_undo_example SET v = \"x\" WHERE id = 1" );'`
-    And I try `env UNDO_QA_LOCK_AT='START TRANSACTION' wp undo last --yes`
+    And I try `env UNDO_TEST_LOCK_AT='START TRANSACTION' wp undo last --yes`
     Then the return code should be 1
     And STDERR should contain:
       """
@@ -212,23 +212,23 @@ Feature: wp undo revert under interruption, lost connections, locks and server d
 
   @require-mariadb
   Scenario: MariaDB EMPTY_STRING_IS_NULL: the undo is refused before anything is written
-    Given a wp-content/mu-plugins/undo-qa-empty-string-is-null.php file:
+    Given a wp-content/mu-plugins/undo-test-empty-string-is-null.php file:
       """
       <?php
-      if ( getenv( 'UNDO_QA_ESIN' ) ) {
+      if ( getenv( 'UNDO_TEST_ESIN' ) ) {
         global $wpdb;
         $wpdb->query( "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',EMPTY_STRING_IS_NULL')" );
       }
       """
     When I run `env WP_CLI_UNDO=0 wp post meta add 1 undo_empty ''`
-    And I run `env UNDO_QA_ESIN=1 wp post meta delete 1 undo_empty`
+    And I run `env UNDO_TEST_ESIN=1 wp post meta delete 1 undo_empty`
     And I run `wp db query "SELECT status FROM wp_undo_entries ORDER BY id DESC LIMIT 1" --skip-column-names`
     Then STDOUT should be:
       """
       ready
       """
 
-    When I try `env UNDO_QA_ESIN=1 wp undo last --yes`
+    When I try `env UNDO_TEST_ESIN=1 wp undo last --yes`
     Then the return code should be 1
     And STDERR should contain:
       """

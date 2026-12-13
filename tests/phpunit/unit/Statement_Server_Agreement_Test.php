@@ -14,7 +14,7 @@ use Yoast\PHPUnitPolyfills\TestCases\TestCase;
  * or with a reason. What they forbid is a write that comes back clean (no
  * reasons) with a `WHERE` that selects other rows than the server writes.
  */
-final class Statement_Adversarial_Test extends TestCase {
+final class Statement_Server_Agreement_Test extends TestCase {
 
 	/**
 	 * Asserts that a clean update or delete carries exactly the expected WHERE; a partial result is accepted.

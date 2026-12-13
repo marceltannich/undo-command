@@ -39,7 +39,7 @@ Feature: The undo command lists, shows and reverts entries
     When I run `wp help undo list`
     Then STDOUT should contain:
       """
-      wp undo list [--fields=<fields>] [--format=<format>]
+      wp undo list [--limit=<number>] [--fields=<fields>] [--format=<format>]
       """
 
   Scenario: wp undo prune does not exist yet, fails and leaves the data alone

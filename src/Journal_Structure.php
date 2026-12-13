@@ -72,7 +72,6 @@ final class Journal_Structure {
 	 * @param array[] $expected_columns Columns from Journal_Schema::COLUMNS.
 	 * @param array[] $column_rows      Rows from information_schema.COLUMNS, in ordinal order.
 	 * @param bool    $is_mariadb       Whether MariaDB reported the rows.
-	 * @return string
 	 */
 	private static function column_difference( array $expected_columns, array $column_rows, bool $is_mariadb ): string {
 		$existing_columns = array();
@@ -115,7 +114,6 @@ final class Journal_Structure {
 	 * @param array  $expected_column The column from Journal_Schema::COLUMNS.
 	 * @param array  $existing_column The row from information_schema.COLUMNS.
 	 * @param bool   $is_mariadb      Whether MariaDB reported the row.
-	 * @return string
 	 */
 	private static function single_column_difference( string $column_name, array $expected_column, array $existing_column, bool $is_mariadb ): string {
 		list( $expected_type, $expected_nullable, $expected_default, $expected_auto_increment ) = $expected_column;
@@ -149,7 +147,6 @@ final class Journal_Structure {
 	 * @param string $column_name             The column name.
 	 * @param string $extra                   EXTRA from information_schema.COLUMNS.
 	 * @param bool   $expected_auto_increment Whether the column is AUTO_INCREMENT in the design.
-	 * @return string
 	 */
 	private static function extra_difference( string $column_name, string $extra, bool $expected_auto_increment ): string {
 		$existing_auto_increment = 1 === preg_match( '/\bauto_increment\b/i', $extra );
@@ -186,10 +183,6 @@ final class Journal_Structure {
 	 * MySQL returns SQL NULL for no default and the bare value otherwise, so a
 	 * string default 'NULL' arrives as the text NULL. MariaDB writes no default
 	 * as the text NULL and quotes string defaults (`''`, `'NULL'`).
-	 *
-	 * @param string|null $column_default COLUMN_DEFAULT from information_schema.
-	 * @param bool        $is_mariadb     Whether MariaDB reported it.
-	 * @return string|null
 	 */
 	private static function normalised_default( $column_default, bool $is_mariadb ) {
 		if ( null === $column_default ) {
@@ -211,9 +204,6 @@ final class Journal_Structure {
 
 	/**
 	 * Describes a default for a difference message.
-	 *
-	 * @param string|null $column_default A normalised default.
-	 * @return string
 	 */
 	private static function describe_default( $column_default ): string {
 		return null === $column_default ? 'no default' : "default '" . $column_default . "'";
@@ -221,9 +211,6 @@ final class Journal_Structure {
 
 	/**
 	 * Names the first CHECK constraint, foreign key or trigger.
-	 *
-	 * @param array[] $attachment_rows See difference().
-	 * @return string
 	 */
 	private static function attachment_difference( array $attachment_rows ): string {
 		foreach ( $attachment_rows as $attachment_row ) {
@@ -246,10 +233,6 @@ final class Journal_Structure {
 
 	/**
 	 * The first difference between the expected and the existing keys.
-	 *
-	 * @param array[] $expected_keys Keys from Journal_Schema::KEYS.
-	 * @param array[] $index_rows    Rows from information_schema.STATISTICS.
-	 * @return string
 	 */
 	private static function key_difference( array $expected_keys, array $index_rows ): string {
 		usort(

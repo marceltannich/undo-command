@@ -108,13 +108,10 @@ final class Excluded_Writes {
 	 *
 	 * Compared byte for byte, as wpdb writes the names; any other spelling
 	 * is not excluded, although the column's collation may match it.
-	 *
-	 * @param string $option_name The option name.
-	 * @return string
 	 */
 	private static function excluded_option( string $option_name ): string {
-		if ( Command::ENABLED_OPTION === $option_name ) {
-			return 'option ' . Command::ENABLED_OPTION;
+		if ( Undo_Command::ENABLED_OPTION === $option_name ) {
+			return 'option ' . Undo_Command::ENABLED_OPTION;
 		}
 		foreach ( self::TRANSIENT_PREFIXES as $prefix ) {
 			if ( 0 === strpos( $option_name, $prefix ) ) {

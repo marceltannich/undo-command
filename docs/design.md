@@ -225,13 +225,14 @@ The masking assumes the server's default quoting: backslash escapes on, `ANSI_QU
 
 When unsure it is `open`. Journal writes then wait, and the closer's `ROLLBACK` does nothing.
 
-Only an update, delete, insert or upsert with no reasons is recorded row by row. Any reason marks the entry partial with exactly those reasons. The classifier produces five:
+Only an update, delete, insert or upsert with no reasons is recorded row by row. Any reason marks the entry partial with exactly those reasons. The classifier produces four:
 
 - `schema`: every schema statement.
 - `transaction`: every transaction control statement.
 - `limit`: an `UPDATE` or `DELETE` with `LIMIT`, `OFFSET n ROWS` or `FETCH FIRST|NEXT n ROWS` (MariaDB), at the end of the statement or inside a subquery of its `WHERE` (see [`LIMIT`](#limit)). The class, table and `WHERE` stay. `ORDER BY` without `LIMIT` adds no reason.
 - `unsupported_statement`: every statement of class `other`.
-- `parse_failure`: a `preg_*` call on the statement failed. The classifier runs none, and a unit test checks that; the reason is kept so that any future pattern has a defined outcome. It never makes a statement count as a read.
+
+The classifier runs no `preg_*` function, so a failed pattern cannot turn a write into a read; a unit test checks that.
 
 A read has no reason.
 
@@ -301,7 +302,7 @@ Whether a row is restored as an update, a delete or an insert is decided when th
 
 Deciding at the first statement goes wrong when one command touches a row twice: an insert followed by a delete would block the undo with a "deleted since" conflict, and a delete followed by an insert with the same key would be restored as an insert into an occupied key. A statement that failed needs no special case for updates and deletes either: rows it did not change keep a before-image that is still true.
 
-A row is written to the journal at its first touch with a provisional operation: `U` for an update or an upsert that found the row, `D` for a delete, `I` for an insert or an upsert that inserted it, and `I` rows have no `before_data`. The final operation is written at close from the table above. A row dropped from the entry (inserted and gone) is deleted from the journal in the closing step, by `entry_id` and `seq`, and is not counted in `row_count`.
+A row is written to the journal at its first touch with a provisional operation: `U` for an update or an upsert that found the row, `D` for a delete, `I` for an insert or an upsert that inserted it, and `I` rows have no `before_data`. The final operation is written at close from the table above. A row dropped from the entry (inserted and gone) is deleted from the journal in the closing step, by `entry_id` and `seq`, and is not counted in `row_count`. When the closer rolled back a transaction it did not see (autocommit turned off past the filter), journal rows written inside it are gone, so `row_count` and `byte_count` are counted from the journal for that close instead of from memory.
 
 #### Table details
 
@@ -682,7 +683,7 @@ The restore runs in one transaction:
 1. `START TRANSACTION`, then `SELECT status ... FOR UPDATE` on the entry row. It must still be `ready`.
 2. Step 2 of [Order of checks](#order-of-checks) again, and the conflict check with locking reads. Any conflict rolls back with exit code 2.
 3. The tables are read again and compared with what the checks saw. The locking reads hold the tables against schema changes until the transaction ends.
-4. The rows are written in reverse `seq` order, so dependent writes are undone before the writes they depend on: a `U` row with `UPDATE <table> SET <stored columns> WHERE <pk>`, leaving out the key columns, a `D` row with `INSERT` of its stored columns, an `I` row with `DELETE ... WHERE <pk>`. Generated columns are never assigned. Every value is sent binary safe: text as `CONVERT(UNHEX(<hex>) USING utf8mb4)`, bytes that are not UTF-8 (stored as `{"base64": ...}`) as `UNHEX(<hex>)`, a `BIT` value as a number, never as text, SQL `NULL` as `NULL`, keys as the exact literals of [Before-images](#before-images). Identifiers go through `Statement::quote_identifier()`, values through `$wpdb->prepare()`.
+4. The rows are written in reverse `seq` order, so dependent writes are undone before the writes they depend on: a `U` row with `UPDATE <table> SET <stored columns> WHERE <pk>`, leaving out the key columns, a `D` row with `INSERT` of its stored columns, an `I` row with `DELETE ... WHERE <pk>`. Generated columns are never assigned. Every value is sent binary safe: text as `CONVERT(UNHEX(<hex>) USING utf8mb4)`, bytes that are not UTF-8 (stored as `{"base64": ...}`) as `UNHEX(<hex>)`, a `BIT` value as a number, never as text, SQL `NULL` as `NULL`, keys as the exact literals of [Before-images](#before-images). Identifiers go through `Statement::quote_identifier()`, values through `$wpdb->prepare()`. Before a row's `before_data` is decoded the memory guard of [Retention and limits](#retention-and-limits) runs against ten times its compressed size, and before its statement is built against eight copies of the decoded row (its hex values, the statement `prepare()` builds, the copy with the package marker, `wpdb`'s filtered copy and the client's buffer, each about twice the row). When it would fire, the restore stops as on a failed statement: everything rolls back and the exit code is 1, instead of a fatal error.
 5. Every restored row is read back: an updated or deleted row must give the after-hash of its `before_data`, generated columns included, and an inserted row must be gone.
 6. `UPDATE <entries> SET status = 'undone' WHERE id = %d AND status = 'ready'`, which must change one row. `undone_by` stays `NULL`.
 7. `COMMIT`.

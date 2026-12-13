@@ -1,4 +1,4 @@
-Feature: Recorder gaps found by adversarial testing
+Feature: The recorder after session changes, without a terminal or a mysql client, and in shutdown functions
 
   # WordPress 7.2 and newer leave NO_BACKSLASH_ESCAPES out of wpdb::set_sql_mode().
   @less-than-wp-7.2

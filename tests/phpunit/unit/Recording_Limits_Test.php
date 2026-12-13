@@ -78,4 +78,22 @@ final class Recording_Limits_Test extends TestCase {
 		$this->assertSame( array( 'size', 'memory', 'row', 'packet' ), array_keys( Recording_Limits::WARNINGS ) );
 		$this->assertCount( 4, array_unique( Recording_Limits::WARNINGS ) );
 	}
+
+	public function data_memory_limit_values() {
+		return array(
+			'megabytes' => array( '128M', 134217728 ),
+			'gigabytes' => array( '1G', 1073741824 ),
+			'kilobytes' => array( '512k', 524288 ),
+			'bytes'     => array( '1048576', 1048576 ),
+			'unlimited' => array( '-1', 0 ),
+			'empty'     => array( '', 0 ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_memory_limit_values
+	 */
+	public function test_memory_limit_values_are_read_in_bytes( $memory_limit, $expected_bytes ) {
+		$this->assertSame( $expected_bytes, Recording_Limits::memory_limit_bytes( $memory_limit ) );
+	}
 }

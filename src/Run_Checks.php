@@ -27,7 +27,7 @@ final class Run_Checks {
 	 * @param string|false $environment_value WP_CLI_UNDO from the environment, false when not set.
 	 * @param mixed        $config_value      WP_CLI_UNDO from the `env` section of wp-cli.yml, null when not set.
 	 * @param array        $arguments         The positional arguments of the outer command.
-	 * @param callable     $refusal_reason    Returns Command::refusal_reason() for the site. Only called when
+	 * @param callable     $refusal_reason    Returns Undo_Command::refusal_reason() for the site. Only called when
 	 *                                        every other check passed.
 	 * @return array `record` (bool), `warning` ('' for none) and `debug` (why).
 	 */

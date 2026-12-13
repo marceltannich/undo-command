@@ -17,24 +17,79 @@ use WP_CLI;
 final class Output {
 
 	/**
-	 * The output the recorder uses in a WP-CLI process: `warning`, `log` or `debug`, and the message.
+	 * Receives the kind (`warning`, `log` or `debug`) and the message.
+	 *
+	 * @var callable
+	 */
+	private $sink;
+
+	/**
+	 * Creates an output that hands every message to $sink.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @return callable
+	 * @param callable $sink Receives `warning`, `log` or `debug`, and the message. Tests pass one that collects.
 	 */
-	public static function wp_cli(): callable {
-		return static function ( string $kind, string $message ) {
-			if ( 'warning' === $kind ) {
-				WP_CLI::warning( $message );
-			} elseif ( 'log' === $kind ) {
-				if ( self::stdout_is_a_terminal() ) {
-					WP_CLI::log( $message );
+	public function __construct( callable $sink ) {
+		$this->sink = $sink;
+	}
+
+	/**
+	 * The output the recorder uses in a WP-CLI process.
+	 *
+	 * The "Recorded as" line is a `log` and prints only on a terminal.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return Output
+	 */
+	public static function wp_cli(): Output {
+		return new self(
+			static function ( string $kind, string $message ) {
+				if ( 'warning' === $kind ) {
+					WP_CLI::warning( $message );
+				} elseif ( 'log' === $kind ) {
+					if ( self::stdout_is_a_terminal() ) {
+						WP_CLI::log( $message );
+					}
+				} else {
+					WP_CLI::debug( $message, 'undo' );
 				}
-			} else {
-				WP_CLI::debug( $message, 'undo' );
 			}
-		};
+		);
+	}
+
+	/**
+	 * Prints a warning.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $message The text.
+	 */
+	public function warning( string $message ) {
+		call_user_func( $this->sink, 'warning', $message );
+	}
+
+	/**
+	 * Prints a line of normal output.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $message The text.
+	 */
+	public function log( string $message ) {
+		call_user_func( $this->sink, 'log', $message );
+	}
+
+	/**
+	 * Prints a line for `--debug=undo`. It never holds a value of a row or statement.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $message The text.
+	 */
+	public function debug( string $message ) {
+		call_user_func( $this->sink, 'debug', $message );
 	}
 
 	/**
@@ -80,6 +135,23 @@ final class Output {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Text cut to at most $characters characters, with `...` at the end when it was cut.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $text       Valid UTF-8, as printable() returns it.
+	 * @param int    $characters The most characters to keep, `...` included; at least 4.
+	 * @return string
+	 */
+	public static function shortened( string $text, int $characters ): string {
+		if ( 1 !== preg_match( '/\A.{' . ( $characters + 1 ) . '}/us', $text ) ) {
+			return $text;
+		}
+		preg_match( '/\A.{' . ( $characters - 3 ) . '}/us', $text, $kept );
+		return $kept[0] . '...';
 	}
 
 	/**

@@ -115,18 +115,10 @@ final class Journal_Schema {
 ',
 	);
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * The journal whose tables this describes: their names and database.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
 	/**
@@ -343,23 +335,34 @@ final class Journal_Schema {
 	}
 
 	/**
-	 * Names the journal tables that do not exist.
+	 * Why `wp undo` commands cannot read the journal: the first journal table that is missing, or ''.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @throws RuntimeException When the lookup query fails.
-	 *
-	 * @return string[] Table names, entries table first.
+	 * @param int $lower_case_table_names The server's lower_case_table_names.
+	 * @throws RuntimeException When the query fails.
+	 * @return string The message without a full stop, or ''.
 	 */
-	public function missing_tables(): array {
-		$missing_tables = array();
-		foreach ( $this->table_names() as $table_name ) {
-			if ( array() === $this->existing_tables( $table_name ) ) {
-				$missing_tables[] = $table_name;
-			}
-		}
+	public function missing_table_error( int $lower_case_table_names ): string {
+		$missing_tables = $this->missing_tables_for( $lower_case_table_names );
+		return array() === $missing_tables ? '' : sprintf( "The journal table %s is missing. Run 'wp undo enable' to create it", $missing_tables[0] );
+	}
 
-		return $missing_tables;
+	/**
+	 * The server's lower_case_table_names.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @throws RuntimeException When the query fails.
+	 * @return int
+	 */
+	public function lower_case_table_names(): int {
+		return (int) Journal::checked_result(
+			$this->database,
+			function () {
+				return $this->database->get_var( 'SELECT @@lower_case_table_names' );
+			}
+		);
 	}
 
 	/**
@@ -392,7 +395,8 @@ final class Journal_Schema {
 					$this->rows_table()
 				)
 		);
-		$candidate_names = $this->checked_result(
+		$candidate_names = Journal::checked_result(
+			$this->database,
 			function () use ( $query ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 				return $this->database->get_col( $query );
@@ -411,8 +415,6 @@ final class Journal_Schema {
 
 	/**
 	 * The full table names, keyed by the journal table they hold.
-	 *
-	 * @return string[]
 	 */
 	private function table_names(): array {
 		return array(
@@ -424,12 +426,11 @@ final class Journal_Schema {
 	/**
 	 * Names of the existing tables that the server treats as $table_name.
 	 *
-	 * @param string $table_name The table name.
 	 * @throws RuntimeException When a query fails.
-	 * @return string[]
 	 */
 	private function existing_tables( string $table_name ): array {
-		$candidate_names        = $this->checked_result(
+		$candidate_names = Journal::checked_result(
+			$this->database,
 			function () use ( $table_name ) {
 				return $this->database->get_col(
 					$this->database->prepare(
@@ -439,43 +440,13 @@ final class Journal_Schema {
 				);
 			}
 		);
-		$lower_case_table_names = $this->checked_result(
-			function () {
-				return $this->database->get_var( 'SELECT @@lower_case_table_names' );
-			}
-		);
 
-		return Table_Details::matching_names( $table_name, array_map( 'strval', $candidate_names ), (int) $lower_case_table_names );
-	}
-
-	/**
-	 * Runs one inspection query and fails instead of returning a partial answer.
-	 *
-	 * For a failed query wpdb returns an empty result, which would read as
-	 * "no such table" or "no trigger". The error is cleared first, so that
-	 * only an error of this query counts.
-	 *
-	 * @param callable $run_query Sends one query through wpdb and returns its result.
-	 * @throws RuntimeException With the database error when the query failed.
-	 * @return mixed The result.
-	 */
-	private function checked_result( callable $run_query ) {
-		$this->database->flush();
-		$result         = $run_query();
-		$database_error = trim( (string) $this->database->last_error );
-		if ( '' !== $database_error || null === $result ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Caught in install() and printed by WP-CLI as plain text, never as HTML.
-			throw new RuntimeException( Journal::database_error( $database_error ) );
-		}
-
-		return $result;
+		return Table_Details::matching_names( $table_name, array_map( 'strval', $candidate_names ), $this->lower_case_table_names() );
 	}
 
 	/**
 	 * Reads one journal table's structure and compares it with the definition.
 	 *
-	 * @param string $journal_table Journal::ENTRIES_TABLE or Journal::ROWS_TABLE.
-	 * @param string $table_name    The full table name.
 	 * @throws RuntimeException When a query fails.
 	 * @return array `exists` (bool) and `difference` ('' when the table matches).
 	 */
@@ -529,7 +500,6 @@ final class Journal_Schema {
 	 * CHECK constraints and foreign keys of a table, foreign keys of other
 	 * tables that point at it, and its triggers, in that order.
 	 *
-	 * @param string $table_name The exact table name.
 	 * @throws RuntimeException When a query fails.
 	 * @return array[] Rows as Journal_Structure::difference() takes them.
 	 */
@@ -580,10 +550,10 @@ final class Journal_Schema {
 	 * @param string $query      A query with one %s placeholder for the table name that returns `table_name`.
 	 *                           Only fixed strings from this class.
 	 * @throws RuntimeException When the query fails.
-	 * @return array[]
 	 */
 	private function exact_rows( string $table_name, string $query ): array {
-		$rows = $this->checked_result(
+		$rows = Journal::checked_result(
+			$this->database,
 			function () use ( $table_name, $query ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $query is one of the fixed strings in inspect() and attachment_rows().
 				return $this->database->get_results( $this->database->prepare( $query, $table_name ), ARRAY_A );

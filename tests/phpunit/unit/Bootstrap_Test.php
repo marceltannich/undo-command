@@ -111,7 +111,7 @@ final class Bootstrap_Test extends TestCase {
 	}
 
 	const EXPECTED_REGISTRATION = array(
-		array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Command' ),
+		array( 'add_command', 'undo', 'Tannich\\Undo_Command\\Undo_Command' ),
 		array( 'add_hook', 'after_wp_load', array( 'Tannich\\Undo_Command\\Recorder', 'start' ) ),
 	);
 
@@ -137,8 +137,8 @@ final class Bootstrap_Test extends TestCase {
 	public function test_loads_only_its_own_files_and_resolves_only_its_own_classes() {
 		$body = 'require $argv[1];'
 			. '$result = array('
-			. '  class_exists( "Tannich\\\\Undo_Command\\\\Command" ),'
-			. '  class_exists( "Tannich\\\\Undo_CommandX\\\\Command" ),'
+			. '  class_exists( "Tannich\\\\Undo_Command\\\\Undo_Command" ),'
+			. '  class_exists( "Tannich\\\\Undo_CommandX\\\\Undo_Command" ),'
 			. '  class_exists( "Tannich\\\\Undo_Command\\\\Missing_Class" ),'
 			. ');';
 
@@ -146,7 +146,7 @@ final class Bootstrap_Test extends TestCase {
 
 		$this->assertSame( array( true, false, false ), $result['result'] );
 		$this->assertSame(
-			array( $this->bootstrap_file(), dirname( __DIR__, 3 ) . '/src/Recorder.php', dirname( __DIR__, 3 ) . '/src/Command.php' ),
+			array( $this->bootstrap_file(), dirname( __DIR__, 3 ) . '/src/Recorder.php', dirname( __DIR__, 3 ) . '/src/Undo_Command.php' ),
 			$result['new_files'],
 			'The bootstrap must not load the development dependencies (other WP-CLI commands, PHPUnit) into the WP-CLI process.'
 		);

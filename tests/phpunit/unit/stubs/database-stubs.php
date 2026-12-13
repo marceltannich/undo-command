@@ -1,6 +1,6 @@
 <?php
 /**
- * Stand-ins for database classes, so that Command::refusal_reason() can be
+ * Stand-ins for database classes, so that Undo_Command::refusal_reason() can be
  * tested without WordPress, a database server or the SQLite drop-in.
  */
 

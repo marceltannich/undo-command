@@ -93,11 +93,7 @@ class Journal {
 	 */
 	private const ROW_TUPLE_TEXT_BYTES = 74;
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
 	/**
@@ -447,7 +443,6 @@ class Journal {
 	public function mark_undone( int $entry_id ) {
 		$this->write( 'UPDATE ' . $this->quoted_entries_table() . ' SET status = %s WHERE id = %d AND status = %s', array( self::STATUS_UNDONE, $entry_id, self::STATUS_READY ) );
 		if ( 1 !== (int) $this->database->rows_affected ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( sprintf( 'entry %d was no longer ready', $entry_id ) );
 		}
 	}
@@ -498,14 +493,14 @@ class Journal {
 		// the same second changes nothing, so no affected row is checked again.
 		if ( (int) $this->database->rows_affected < 1 ) {
 			$query        = $this->announce( $this->database->prepare( 'SELECT COUNT(*) FROM ' . $this->quoted_entries_table() . ' WHERE id = %d', $entry_id ) . self::QUERY_MARKER );
-			$entry_exists = $this->checked_result(
+			$entry_exists = self::checked_result(
+				$this->database,
 				function () use ( $query ) {
 					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 					return $this->database->get_var( $query );
 				}
 			);
 			if ( '0' === (string) $entry_exists ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 				throw new RuntimeException( sprintf( 'entry %d no longer exists', $entry_id ) );
 			}
 		}
@@ -524,6 +519,31 @@ class Journal {
 	}
 
 	/**
+	 * The rows and compressed bytes of an entry that are in the journal, as this connection sees them.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param int $entry_id The entry.
+	 * @throws RuntimeException When the query fails.
+	 * @return int[] `rows` and `bytes`.
+	 */
+	public function row_totals( int $entry_id ): array {
+		$query  = $this->announce( $this->database->prepare( 'SELECT COUNT(*) AS row_total, COALESCE(SUM(LENGTH(before_data)), 0) AS byte_total FROM ' . $this->quoted_rows_table() . ' WHERE entry_id = %d', $entry_id ) . self::QUERY_MARKER );
+		$totals = self::checked_result(
+			$this->database,
+			function () use ( $query ) {
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+				return $this->database->get_row( $query, 'ARRAY_A' );
+			}
+		);
+
+		return array(
+			'rows'  => (int) $totals['row_total'],
+			'bytes' => (int) $totals['byte_total'],
+		);
+	}
+
+	/**
 	 * Whether an entry row exists, as this connection sees it.
 	 *
 	 * @since 1.0.0
@@ -534,7 +554,8 @@ class Journal {
 	 */
 	public function entry_exists( int $entry_id ): bool {
 		$query = $this->announce( $this->database->prepare( 'SELECT COUNT(*) FROM ' . $this->quoted_entries_table() . ' WHERE id = %d', $entry_id ) . self::QUERY_MARKER );
-		$count = $this->checked_result(
+		$count = self::checked_result(
+			$this->database,
 			function () use ( $query ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 				return $this->database->get_var( $query );
@@ -550,7 +571,6 @@ class Journal {
 	 * @throws RuntimeException When the name cannot be quoted. The journal
 	 *                          names come from the table prefix, not from a
 	 *                          statement, so this is a journal failure.
-	 * @return string
 	 */
 	private function quoted_entries_table(): string {
 		return $this->quoted_table( $this->entries_table() );
@@ -560,7 +580,6 @@ class Journal {
 	 * The rows table, quoted for a query.
 	 *
 	 * @throws RuntimeException When the name cannot be quoted.
-	 * @return string
 	 */
 	private function quoted_rows_table(): string {
 		return $this->quoted_table( $this->rows_table() );
@@ -569,19 +588,16 @@ class Journal {
 	/**
 	 * A journal table, quoted and qualified with the journal's database when one is set, for a prepare() template.
 	 *
-	 * @param string $table_name The journal table.
 	 * @throws RuntimeException When a name cannot be quoted. The journal
 	 *                          names come from the table prefix, not from a
 	 *                          statement, so this is a journal failure.
-	 * @return string
 	 */
 	private function quoted_table( string $table_name ): string {
 		try {
 			// Every journal query that names a table is a prepare() template.
-			$quoted_table = self::template_identifier( $table_name );
-			return '' === $this->database_name ? $quoted_table : self::template_identifier( $this->database_name ) . '.' . $quoted_table;
+			$quoted_table = Statement::template_identifier( $table_name );
+			return '' === $this->database_name ? $quoted_table : Statement::template_identifier( $this->database_name ) . '.' . $quoted_table;
 		} catch ( InvalidArgumentException $invalid_name ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( sprintf( 'the journal table name %s cannot be used: %s', $table_name, rtrim( lcfirst( $invalid_name->getMessage() ), '.' ) ) );
 		}
 	}
@@ -606,7 +622,8 @@ class Journal {
 	 */
 	private function insert_keeping_last_insert_id( string $query_template, array $values, bool $row_write = false ): array {
 		$query              = $this->announce( 'SELECT LAST_INSERT_ID()' . self::QUERY_MARKER );
-		$previous_insert_id = $this->checked_result(
+		$previous_insert_id = self::checked_result(
+			$this->database,
 			function () use ( $query ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed text.
 				return $this->database->get_var( $query );
@@ -635,14 +652,12 @@ class Journal {
 	 *
 	 * @param string $query The prepared query, without the package marker.
 	 * @throws RuntimeException When the query fails; its code is the server's error number, the message names no value.
-	 * @return int[]
 	 */
 	private function prune_ids( string $query ): array {
 		$this->database->flush();
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared by the caller.
 		$ids = $this->database->get_col( $this->announce( $query . self::QUERY_MARKER ) );
 		if ( '' !== trim( (string) $this->database->last_error ) || ! is_array( $ids ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A fixed message; the code is the error number.
 			throw new RuntimeException( 'a prune query failed', $this->error_number() );
 		}
 		return array_map( 'intval', $ids );
@@ -657,16 +672,12 @@ class Journal {
 	private function prune_delete( string $query ) {
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- Prepared by the caller; the journal is never cached.
 		if ( false === $this->database->query( $this->announce( $query . self::QUERY_MARKER ) ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A fixed message; the code is the error number.
 			throw new RuntimeException( 'a prune query failed', $this->error_number() );
 		}
 	}
 
 	/**
 	 * One `%d` per id, joined with commas.
-	 *
-	 * @param int[] $ids The ids.
-	 * @return string
 	 */
 	private static function id_placeholders( array $ids ): string {
 		return implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
@@ -687,18 +698,14 @@ class Journal {
 		$result = $this->database->query( $this->announce( $this->database->prepare( $query_template, ...$values ) . self::QUERY_MARKER ) );
 		if ( false === $result ) {
 			if ( $row_write ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 				throw new RuntimeException( sprintf( 'a journal row write failed (MySQL error %d)', $this->error_number() ) );
 			}
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( self::database_error( (string) $this->database->last_error ) );
 		}
 	}
 
 	/**
 	 * The error number of the connection's last statement, 0 when it cannot be read.
-	 *
-	 * @return int
 	 */
 	private function error_number(): int {
 		$connection = isset( $this->database->dbh ) ? $this->database->dbh : null;
@@ -728,9 +735,6 @@ class Journal {
 
 	/**
 	 * The reasons as the JSON list the journal stores, or null for none.
-	 *
-	 * @param string[] $reasons Reason names.
-	 * @return string|null
 	 */
 	private static function reasons_json( array $reasons ) {
 		if ( array() === $reasons ) {
@@ -742,28 +746,29 @@ class Journal {
 	}
 
 	/**
-	 * Runs one inspection query and fails instead of returning a partial answer.
+	 * Runs one query and fails instead of returning a partial answer.
 	 *
 	 * For a failed query wpdb returns an empty result, which would read as
 	 * "no such table" or "no trigger". The error is cleared first, so that
 	 * only an error of this query counts.
 	 *
+	 * @since 1.0.0
+	 *
+	 * @param \wpdb    $database  The connection.
 	 * @param callable $run_query Sends one query through wpdb and returns its result.
 	 * @throws RuntimeException With the database error when the query failed.
 	 * @return mixed The result.
 	 */
-	private function checked_result( callable $run_query ) {
-		$this->database->flush();
+	public static function checked_result( $database, callable $run_query ) {
+		$database->flush();
 		$result         = $run_query();
-		$database_error = trim( (string) $this->database->last_error );
+		$database_error = trim( (string) $database->last_error );
 		if ( '' !== $database_error || null === $result ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Caught in install() and printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( self::database_error( $database_error ) );
 		}
 
 		return $result;
 	}
-
 
 	/**
 	 * A database error for a message, which wpdb sometimes leaves empty.
@@ -776,16 +781,5 @@ class Journal {
 	public static function database_error( string $database_error ): string {
 		$database_error = rtrim( trim( $database_error ), '.' );
 		return '' === $database_error ? 'the database gave no reason' : $database_error;
-	}
-
-	/**
-	 * Quotes an identifier for a prepare() template: `%` in a name would read as a placeholder, so it is doubled.
-	 *
-	 * @param string $name Unquoted identifier.
-	 * @throws \InvalidArgumentException For a name Statement::quote_identifier() refuses.
-	 * @return string
-	 */
-	private static function template_identifier( string $name ): string {
-		return str_replace( '%', '%%', Statement::quote_identifier( $name ) );
 	}
 }

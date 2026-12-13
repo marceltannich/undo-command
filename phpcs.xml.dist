@@ -16,10 +16,19 @@
 	<config name="testVersion" value="7.4-"/>
 	<config name="minimum_wp_version" value="6.0"/>
 
+	<!-- The standard of WP-CLI's own commands: WordPress-Extra with the exceptions a command line tool needs. -->
+	<rule ref="WP_CLI_CS"/>
 	<rule ref="PHPCompatibilityWP"/>
-	<rule ref="WordPress"/>
-	<rule ref="WordPress-Extra"/>
-	<rule ref="WordPress-Docs"/>
+
+	<!-- Docblocks with @since are part of the package's interface; tests and Behat contexts need none. -->
+	<rule ref="WordPress-Docs">
+		<exclude-pattern>*/tests/*</exclude-pattern>
+		<exclude-pattern>*/features/*</exclude-pattern>
+		<!-- A private method may leave out @param lines that would only repeat its signature: all or none, see AGENTS.md. -->
+		<exclude name="Squiz.Commenting.FunctionComment.MissingParamTag"/>
+		<!-- `/** @var Journal */` is enough for a property whose name says what it is. -->
+		<exclude name="Generic.Commenting.DocComment.MissingShort"/>
+	</rule>
 
 	<!--
 	No text domain is set: the package has no translations and uses no i18n
@@ -33,26 +42,6 @@
 				<element value="undo_command"/>
 			</property>
 		</properties>
-	</rule>
-
-	<!-- Class files in src/ follow PSR-4: one class per file, named after the class. -->
-	<rule ref="WordPress.Files.FileName.InvalidClassFileName">
-		<exclude-pattern>*/src/*</exclude-pattern>
-		<exclude-pattern>*/tests/phpunit/*</exclude-pattern>
-	</rule>
-	<rule ref="WordPress.Files.FileName.NotHyphenatedLowercase">
-		<exclude-pattern>*/src/*</exclude-pattern>
-		<exclude-pattern>*/tests/phpunit/*</exclude-pattern>
-	</rule>
-
-	<!-- Tests and Behat contexts need no docblocks. -->
-	<rule ref="Squiz.Commenting">
-		<exclude-pattern>*/tests/*</exclude-pattern>
-		<exclude-pattern>*/features/*</exclude-pattern>
-	</rule>
-	<rule ref="Generic.Commenting.DocComment">
-		<exclude-pattern>*/tests/*</exclude-pattern>
-		<exclude-pattern>*/features/*</exclude-pattern>
 	</rule>
 
 	<!-- Integration tests check the database directly, without caching, on purpose. -->

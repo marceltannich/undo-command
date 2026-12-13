@@ -3,13 +3,16 @@
 namespace Tannich\Undo_Command\Tests\Unit;
 
 use RuntimeException;
+use Tannich\Undo_Command\After_Image;
 use Tannich\Undo_Command\Before_Image;
 use Tannich\Undo_Command\Entry;
 use Tannich\Undo_Command\Entry_Closer;
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Output;
 use Tannich\Undo_Command\Package_Queries;
 use Tannich\Undo_Command\Recording_Limits;
 use Tannich\Undo_Command\Retention;
+use Tannich\Undo_Command\Row_Recorder;
 use Tannich\Undo_Command\Session;
 use Tannich\Undo_Command\Transaction_State;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
@@ -34,7 +37,7 @@ final class Entry_Closer_Test extends TestCase {
 
 	private $catch_up_calls;
 
-	private $rows;
+	private $row_recorder;
 
 	public function set_up() {
 		parent::set_up();
@@ -44,28 +47,27 @@ final class Entry_Closer_Test extends TestCase {
 		$this->catch_up_calls = 0;
 		$journal              = new Journal( $this->database );
 		$queries              = new Package_Queries( $this->database, $journal );
-		$output               = function ( $kind, $message ) {
-			$this->output[] = array( $kind, $message );
-		};
+		$output               = new Output(
+			function ( $kind, $message ) {
+				$this->output[] = array( $kind, $message );
+			}
+		);
 		$session              = new Session( $this->database, $journal, $this->transactions, $queries, $output );
 		$rows                 = new Before_Image( $this->database, $journal, $queries, new Recording_Limits() );
 		$this->entry          = new Entry( $this->database, $journal, $this->transactions, $session, $queries, $output, $rows );
 		$this->entry->begin( 'post delete 1' );
-		$this->closer = new Entry_Closer(
+		$this->row_recorder = new Row_Recorder( $this->database, $queries, $session, $this->entry, $this->transactions, $rows, new After_Image( $journal, $queries, new Recording_Limits(), $rows ) );
+		$this->closer       = new Entry_Closer(
 			$this->database,
-			$journal,
 			$this->entry,
 			$this->transactions,
 			$queries,
-			$output,
+			$this->row_recorder,
+			new Retention(),
 			function () {
 				++$this->catch_up_calls;
-			},
-			$rows,
-			static function () {},
-			new Retention()
+			}
 		);
-		$this->rows   = $rows;
 	}
 
 	private function output_of_kind( $kind ) {
@@ -156,17 +158,14 @@ final class Entry_Closer_Test extends TestCase {
 	public function test_a_settle_error_in_the_closer_stops_recording_with_recording_error() {
 		$closer = new Entry_Closer(
 			$this->database,
-			new Journal( $this->database ),
 			$this->entry,
 			$this->transactions,
 			new Package_Queries( $this->database, new Journal( $this->database ) ),
-			static function () {},
+			$this->row_recorder,
+			new Retention(),
 			static function () {
 				throw new RuntimeException( 'settle failed' );
-			},
-			$this->rows,
-			static function () {},
-			new Retention()
+			}
 		);
 
 		$closer->close();
@@ -174,23 +173,5 @@ final class Entry_Closer_Test extends TestCase {
 		$this->assertSame( array( 'recording_error' ), $this->entry->reasons() );
 		// "When unsure it is open": the closer rolls back before its write.
 		$this->assertCount( 1, $this->database->queries_starting_with( 'ROLLBACK' ) );
-	}
-
-	public function data_memory_limits() {
-		return array(
-			'megabytes' => array( '128M', 134217728 ),
-			'gigabytes' => array( '1G', 1073741824 ),
-			'kilobytes' => array( '512k', 524288 ),
-			'bytes'     => array( '1048576', 1048576 ),
-			'unlimited' => array( '-1', 0 ),
-			'empty'     => array( '', 0 ),
-		);
-	}
-
-	/**
-	 * @dataProvider data_memory_limits
-	 */
-	public function test_memory_limit_values_are_read_in_bytes( $memory_limit, $expected_bytes ) {
-		$this->assertSame( $expected_bytes, Entry_Closer::bytes( $memory_limit ) );
 	}
 }

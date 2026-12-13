@@ -155,7 +155,6 @@ final class Row_Image {
 		$key = array();
 		foreach ( $primary_key_columns as $column_name ) {
 			if ( ! array_key_exists( $column_name, $row ) ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 				throw new RuntimeException( sprintf( 'the primary key column %s is missing from the row', $column_name ) );
 			}
 			$key[ $column_name ] = $row[ $column_name ];
@@ -220,29 +219,7 @@ final class Row_Image {
 	}
 
 	/**
-	 * The text the after-hash is taken of.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param array $row The row as wpdb returned it.
-	 * @return string
-	 */
-	public static function hashed_text( array $row ): string {
-		$hashed_text = '';
-		foreach ( self::sorted_column_names( $row ) as $column_name ) {
-			$hashed_text .= strlen( $column_name ) . ':' . $column_name;
-			$value_text   = self::value_text( $row[ $column_name ] );
-			$hashed_text .= null === $value_text ? 'N' : 'S' . strlen( $value_text ) . ':' . $value_text;
-		}
-
-		return $hashed_text;
-	}
-
-	/**
 	 * The column names of a row, sorted byte by byte.
-	 *
-	 * @param array $row The row.
-	 * @return string[]
 	 */
 	private static function sorted_column_names( array $row ): array {
 		$column_names = array_map( 'strval', array_keys( $row ) );
@@ -255,7 +232,6 @@ final class Row_Image {
 	 *
 	 * @param array $values Values keyed by column, in order.
 	 * @throws RuntimeException When JSON fails, for example on a column name that is not UTF-8.
-	 * @return string
 	 */
 	private static function json( array $values ): string {
 		$encoded = array();
@@ -266,7 +242,6 @@ final class Row_Image {
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Exact flags matter; wp_json_encode() may change the text on a failure.
 		$json = json_encode( $encoded, self::JSON_FLAGS );
 		if ( false === $json ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( 'a row could not be encoded as JSON: ' . json_last_error_msg() );
 		}
 
@@ -276,9 +251,7 @@ final class Row_Image {
 	/**
 	 * Decodes a JSON object of values written by json().
 	 *
-	 * @param string $json The JSON.
 	 * @throws RuntimeException When it is not such an object.
-	 * @return array
 	 */
 	private static function decode_values( string $json ): array {
 		$decoded = json_decode( $json, true );
@@ -309,9 +282,6 @@ final class Row_Image {
 	 * Quotes and backslashes take two bytes, \b, \t, \n, \f and \r two, other
 	 * control bytes six. U+2028 and U+2029 are escaped as six bytes; every
 	 * byte 0xE2 is counted as if it started one of them.
-	 *
-	 * @param string $text Valid UTF-8.
-	 * @return int
 	 */
 	private static function json_text_bytes( string $text ): int {
 		$bytes = strlen( $text ) + 2;
@@ -332,9 +302,6 @@ final class Row_Image {
 
 	/**
 	 * Whether bytes are valid UTF-8.
-	 *
-	 * @param string $text The bytes.
-	 * @return bool
 	 */
 	private static function is_utf8( string $text ): bool {
 		return 1 === preg_match( '//u', $text );

@@ -20,7 +20,7 @@ final class Row_Image_Test extends TestCase {
 			'c' => '',
 		);
 
-		$this->assertSame( '1:aN1:bS1:x1:cS0:', Row_Image::hashed_text( $row ) );
+		$this->assertSame( '1:aN1:bS1:x1:cS0:', self::hashed_text( $row ) );
 		$this->assertSame( 'afd3dfac3ec1491ff43cb7dc5c8c76b7bc127c86', bin2hex( Row_Image::after_hash( $row ) ) );
 	}
 
@@ -32,7 +32,7 @@ final class Row_Image_Test extends TestCase {
 			'e' => '',
 		);
 
-		$this->assertSame( bin2hex( sha1( Row_Image::hashed_text( $row ), true ) ), bin2hex( Row_Image::after_hash( $row ) ) );
+		$this->assertSame( bin2hex( sha1( self::hashed_text( $row ), true ) ), bin2hex( Row_Image::after_hash( $row ) ) );
 	}
 
 	/**
@@ -81,30 +81,26 @@ final class Row_Image_Test extends TestCase {
 	}
 
 	public function test_upper_case_column_names_sort_before_lower_case_ones() {
-		$this->assertSame(
+		$this->assert_after_hash_of_text(
 			'1:BS1:21:aS1:1',
-			Row_Image::hashed_text(
-				array(
-					'a' => '1',
-					'B' => '2',
-				)
+			array(
+				'a' => '1',
+				'B' => '2',
 			)
 		);
 	}
 
 	public function test_binary_bytes_are_hashed_as_they_are_with_their_byte_length() {
-		$this->assertSame( "3:binS3:\x00\xff\x80", Row_Image::hashed_text( array( 'bin' => "\x00\xff\x80" ) ) );
+		$this->assert_after_hash_of_text( "3:binS3:\x00\xff\x80", array( 'bin' => "\x00\xff\x80" ) );
 	}
 
 	public function test_integers_and_floats_from_a_driver_option_are_hashed_in_decimal_and_with_seventeen_digits() {
-		$this->assertSame(
+		$this->assert_after_hash_of_text(
 			'1:fS19:0.100000000000000011:iS2:421:nS2:-2',
-			Row_Image::hashed_text(
-				array(
-					'i' => 42,
-					'f' => 0.1,
-					'n' => -2.0,
-				)
+			array(
+				'i' => 42,
+				'f' => 0.1,
+				'n' => -2.0,
 			)
 		);
 		$this->assertSame(
@@ -249,5 +245,28 @@ final class Row_Image_Test extends TestCase {
 		);
 
 		$this->assertGreaterThanOrEqual( 3 * strlen( $json ), Row_Image::encoding_bytes( $row ) );
+	}
+
+	/**
+	 * Asserts the text of docs/design.md "The after-hash" for $row, and that Row_Image::after_hash() is its SHA-1.
+	 */
+	private function assert_after_hash_of_text( string $expected_text, array $row ) {
+		$this->assertSame( $expected_text, self::hashed_text( $row ) );
+		$this->assertSame( bin2hex( sha1( $expected_text, true ) ), bin2hex( Row_Image::after_hash( $row ) ) );
+	}
+
+	/**
+	 * The text the after-hash is taken of, built from the format in docs/design.md "The after-hash".
+	 */
+	private static function hashed_text( array $row ): string {
+		$column_names = array_map( 'strval', array_keys( $row ) );
+		usort( $column_names, 'strcmp' );
+		$hashed_text = '';
+		foreach ( $column_names as $column_name ) {
+			$value_text   = Row_Image::value_text( $row[ $column_name ] );
+			$hashed_text .= strlen( $column_name ) . ':' . $column_name;
+			$hashed_text .= null === $value_text ? 'N' : 'S' . strlen( $value_text ) . ':' . $value_text;
+		}
+		return $hashed_text;
 	}
 }

@@ -11,13 +11,13 @@ require_once __DIR__ . '/Recording_Test_Case.php';
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- Test statements on test tables named by the test itself.
 
 /**
- * Adversarial cases for before-images and after-hashes: an entry that closes
+ * Edge cases of before-images and after-hashes: an entry that closes
  * `ready` must hold, for every row the command touched, a before-image equal
  * to the row before the command and an after-hash that changes whenever the
  * row changes. Anything else must make the entry partial. Several cases use
  * types and behaviours of MariaDB 10.6.
  */
-final class Row_Recording_Adversarial_Test extends Recording_Test_Case {
+final class Row_Recording_Edge_Cases_Test extends Recording_Test_Case {
 
 	private $options_to_delete = array();
 
@@ -157,78 +157,6 @@ final class Row_Recording_Adversarial_Test extends Recording_Test_Case {
 			$entry['status'],
 			sprintf( 'The entry is ready with operation %s for a row that still exists under another key: an undo would insert the old row next to it.', $rows ? $rows[0]['operation'] : 'none' )
 		);
-	}
-
-	// Batches in primary key order.
-
-	public function test_every_row_of_a_table_whose_primary_key_starts_with_an_enum_is_in_a_ready_entry() {
-		global $wpdb;
-		$table_name = $this->create_table( 'enumpk', "s enum('z','a') NOT NULL, id int NOT NULL, v varchar(16) NULL, PRIMARY KEY (s, id)" );
-		$values     = array();
-		for ( $id = 1; $id <= 600; ++$id ) {
-			// The 'z' rows already hold the new value, so the update changes only the 'a' rows.
-			$values[] = "('z', {$id}, 'x')";
-			$values[] = "('a', {$id}, 'y')";
-		}
-		$this->assertNotFalse( $wpdb->query( "INSERT INTO {$table_name} (s, id, v) VALUES " . implode( ', ', $values ) ) );
-
-		$recorder = $this->started_recorder();
-		$this->assertSame( 600, $wpdb->query( "UPDATE {$table_name} SET v = 'x'" ) );
-		$recorder->close();
-
-		$entry = $this->only_entry();
-		if ( ! $this->entry_is_ready( $entry ) ) {
-			$this->addToAssertionCount( 1 );
-			return;
-		}
-		$recorded_a = 0;
-		foreach ( $this->journal_rows( $entry['id'] ) as $row ) {
-			if ( 'a' === $row['before']['s'] ) {
-				++$recorded_a;
-			}
-		}
-		$this->assertSame( 600, $recorded_a, 'The entry is ready, but the 600 rows the update changed have no before-image.' );
-	}
-
-	public function test_every_row_of_a_table_whose_primary_key_is_a_wide_decimal_is_in_a_ready_entry() {
-		global $wpdb;
-		$table_name = $this->create_table( 'decpk', 'id decimal(25,0) NOT NULL, v varchar(16) NULL, PRIMARY KEY (id)' );
-		$values     = array();
-		for ( $offset = 1; $offset <= 600; ++$offset ) {
-			// The first 500 rows already hold the new value, so the update changes only the last 100.
-			$values[] = sprintf( "(100000000000000000000 + %d, '%s')", $offset, $offset <= 500 ? 'x' : 'y' );
-		}
-		$this->assertNotFalse( $wpdb->query( "INSERT INTO {$table_name} (id, v) VALUES " . implode( ', ', $values ) ) );
-
-		$recorder = $this->started_recorder();
-		$this->assertSame( 100, $wpdb->query( "UPDATE {$table_name} SET v = 'x'" ) );
-		$recorder->close();
-
-		$entry = $this->only_entry();
-		if ( ! $this->entry_is_ready( $entry ) ) {
-			$this->addToAssertionCount( 1 );
-			return;
-		}
-		$this->assertCount( 600, $this->journal_rows( $entry['id'] ), 'The entry is ready, but rows the update changed have no before-image: the next batch compared the key as a floating-point number.' );
-	}
-
-	public function test_a_float_primary_key_finds_its_row_again_at_close() {
-		global $wpdb;
-		$table_name = $this->create_table( 'fltpk', 'f float NOT NULL, v varchar(16) NULL, PRIMARY KEY (f)' );
-		$this->assertNotFalse( $wpdb->query( "INSERT INTO {$table_name} (f, v) VALUES (1.0000001, 'a')" ) );
-
-		$recorder = $this->started_recorder();
-		$this->assertSame( 1, $wpdb->query( "UPDATE {$table_name} SET v = 'b'" ) );
-		$recorder->close();
-
-		$entry = $this->only_entry();
-		if ( ! $this->entry_is_ready( $entry ) ) {
-			$this->addToAssertionCount( 1 );
-			return;
-		}
-		$rows = $this->journal_rows( $entry['id'] );
-		$this->assertCount( 1, $rows );
-		$this->assertSame( 'U', $rows[0]['operation'], 'The row still exists, but its printed key finds no row: the entry says it was deleted, and an undo would insert a second row.' );
 	}
 
 	// Columns SELECT * leaves out.

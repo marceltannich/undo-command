@@ -23,18 +23,10 @@ use Throwable;
  */
 final class Entry {
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * The journal.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
 	/**
@@ -44,32 +36,16 @@ final class Entry {
 	 */
 	private $transactions;
 
-	/**
-	 * The session tracking, which decides whether package queries may run now.
-	 *
-	 * @var Session
-	 */
+	/** @var Session */
 	private $session;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
-	/**
-	 * Receives `warning`, `log` or `debug`, and the message.
-	 *
-	 * @var callable
-	 */
+	/** @var Output */
 	private $output;
 
-	/**
-	 * The before-images of the command.
-	 *
-	 * @var Before_Image
-	 */
+	/** @var Before_Image */
 	private $rows;
 
 	/**
@@ -145,6 +121,13 @@ final class Entry {
 	private $closed = false;
 
 	/**
+	 * Whether row_count and byte_count are read from the journal at close instead of the counts kept in memory.
+	 *
+	 * @var bool
+	 */
+	private $count_from_journal = false;
+
+	/**
 	 * Warnings already printed, by kind.
 	 *
 	 * @var bool[]
@@ -161,10 +144,10 @@ final class Entry {
 	 * @param Transaction_State $transactions What is known about transactions.
 	 * @param Session           $session      The session tracking.
 	 * @param Package_Queries   $queries      Sends the package's queries.
-	 * @param callable          $output       Receives `warning`, `log` or `debug` and a message.
+	 * @param Output            $output       Where warnings and debug lines go.
 	 * @param Before_Image      $rows         The before-images of the command.
 	 */
-	public function __construct( $database, Journal $journal, Transaction_State $transactions, Session $session, Package_Queries $queries, callable $output, Before_Image $rows ) {
+	public function __construct( $database, Journal $journal, Transaction_State $transactions, Session $session, Package_Queries $queries, Output $output, Before_Image $rows ) {
 		$this->database     = $database;
 		$this->journal      = $journal;
 		$this->transactions = $transactions;
@@ -327,7 +310,6 @@ final class Entry {
 	 * Whether something is due for the journal: the entry row, a reason, or held rows.
 	 *
 	 * @param bool $all_held_rows Whether every held row is due, or only a full batch of them.
-	 * @return bool
 	 */
 	private function has_unwritten( bool $all_held_rows ): bool {
 		if ( null === $this->entry_id ) {
@@ -357,9 +339,82 @@ final class Entry {
 		$this->write_open( true );
 		$dropped = $this->rows->drop_held();
 
-		$this->output( 'debug', sprintf( 'Recording stopped at a limit, %d held rows dropped: partial (size_limit).', $dropped ) );
+		$this->output->debug( sprintf( 'Recording stopped at a limit, %d held rows dropped: partial (size_limit).', $dropped ) );
 		$this->add_reasons( array( Recorder::REASON_SIZE_LIMIT ) );
 		$this->warn_once( 'limit', $warning );
+	}
+
+	/**
+	 * Writes the closing state of the entry row: status, end time, reasons, counts.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $status Journal::STATUS_READY or Journal::STATUS_PARTIAL.
+	 * @throws Throwable When the write fails.
+	 */
+	public function write_closing_state( string $status ) {
+		$this->queries->run(
+			function () use ( $status ) {
+				$totals = $this->count_from_journal
+					? $this->journal->row_totals( $this->entry_id )
+					: array(
+						'rows'  => $this->rows->written_row_count(),
+						'bytes' => $this->rows->written_byte_count(),
+					);
+				$this->journal->close_entry( $this->entry_id, gmdate( 'Y-m-d H:i:s' ), $status, $this->reasons, $this->excluded_count, $totals['rows'], $totals['bytes'] );
+			}
+		);
+	}
+
+	/**
+	 * Takes row_count and byte_count from the journal from now on.
+	 *
+	 * After a ROLLBACK of a transaction the recorder did not see, journal
+	 * rows written inside it are gone, and the counts kept in memory would
+	 * name rows the journal does not hold.
+	 *
+	 * @since 1.0.0
+	 */
+	public function count_rows_from_journal() {
+		$this->count_from_journal = true;
+	}
+
+	/**
+	 * Whether the entry row is still in the journal, after a ROLLBACK that may have removed it.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @throws Throwable When the read fails.
+	 * @return bool
+	 */
+	public function row_exists(): bool {
+		return (bool) $this->queries->run(
+			function () {
+				return $this->journal->entry_exists( $this->entry_id );
+			}
+		);
+	}
+
+	/**
+	 * Drops the rows held for a batch and says how many went.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return int
+	 */
+	public function drop_held_rows(): int {
+		return $this->rows->drop_held();
+	}
+
+	/**
+	 * The journal the entry is written to.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return Journal
+	 */
+	public function journal(): Journal {
+		return $this->journal;
 	}
 
 	/**
@@ -489,7 +544,7 @@ final class Entry {
 			);
 			$this->entry_id = null;
 		} catch ( Throwable $journal_error ) {
-			$this->output( 'debug', 'The empty entry could not be deleted and stays recording: ' . self::error_text( $journal_error ) );
+			$this->output->debug( 'The empty entry could not be deleted and stays recording: ' . self::error_text( $journal_error ) );
 		}
 	}
 
@@ -600,7 +655,7 @@ final class Entry {
 		}
 		$this->stopped = true;
 
-		$this->output( 'debug', 'Recording stopped after an error: partial (recording_error).' );
+		$this->output->debug( 'Recording stopped after an error: partial (recording_error).' );
 		$this->add_reasons( array( Recorder::REASON_RECORDING_ERROR ) );
 		if ( ! $this->not_recorded ) {
 			$this->warn_once( 'recording_error', sprintf( 'wp undo stopped recording this command: %s. The entry is marked partial.', self::error_text( $error ) ) );
@@ -620,7 +675,7 @@ final class Entry {
 			return;
 		}
 		$this->warned[ $kind ] = true;
-		$this->output( 'warning', $message );
+		$this->output->warning( $message );
 	}
 
 	/**
@@ -637,19 +692,43 @@ final class Entry {
 	}
 
 	/**
-	 * Sends a message to the output.
+	 * Marks the entry partial with $reasons and says why under `--debug=undo`.
 	 *
-	 * @param string $kind    `warning`, `log` or `debug`.
+	 * @since 1.0.0
+	 *
+	 * @param string   $label   The statement, as Statement_Router::label() names it.
+	 * @param string[] $reasons Reason names.
+	 * @param string   $why     Why, without values.
+	 */
+	public function give( string $label, array $reasons, string $why ) {
+		$this->debug( sprintf( '%s: partial (%s), %s.', $label, implode( ', ', $reasons ), $why ) );
+		$this->add_reasons( $reasons );
+	}
+
+	/**
+	 * Sends a line to `--debug=undo`. It never holds a value.
+	 *
+	 * @since 1.0.0
+	 *
 	 * @param string $message The text.
 	 */
-	private function output( string $kind, string $message ) {
-		call_user_func( $this->output, $kind, $message );
+	public function debug( string $message ) {
+		$this->output->debug( $message );
+	}
+
+	/**
+	 * Prints the "Recorded as" line.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $message The text.
+	 */
+	public function report( string $message ) {
+		$this->output->log( $message );
 	}
 
 	/**
 	 * The operating system user that runs WP-CLI, at most 64 bytes of valid UTF-8.
-	 *
-	 * @return string
 	 */
 	private static function system_user(): string {
 		$user_name = '';

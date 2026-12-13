@@ -261,11 +261,11 @@ Feature: Turn recording on and off for a site
       """
     And STDOUT should contain:
       """
-      0: Recording is on, or was already on.
+      Exit code 0: Recording is on, or was already on.
       """
     And STDOUT should contain:
       """
-      1: Refused, or the journal tables could not be created or checked, or the
+      Exit code 1: Refused, or the journal tables could not be created or checked,
       """
 
     When I run `wp help undo disable`
@@ -287,11 +287,11 @@ Feature: Turn recording on and off for a site
       """
     And STDOUT should contain:
       """
-      0: Recording is off, or was already off.
+      Exit code 0: Recording is off, or was already off.
       """
     And STDOUT should contain:
       """
-      1: The setting could not be deleted; recording is still on.
+      Exit code 1: The setting could not be deleted; recording is still on.
       """
 
   Scenario: wp undo enable with an upper-case prefix that contains digits creates both tables and is idempotent

@@ -4,12 +4,12 @@ namespace Tannich\Undo_Command\Tests\Unit;
 
 use ReflectionClass;
 use ReflectionMethod;
-use Tannich\Undo_Command\Command;
+use Tannich\Undo_Command\Undo_Command;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 require_once __DIR__ . '/stubs/database-stubs.php';
 
-final class Command_Test extends TestCase {
+final class Undo_Command_Test extends TestCase {
 
 	const NO_DATABASE_CONSTANTS = array(
 		'DATABASE_TYPE' => null,
@@ -34,19 +34,19 @@ final class Command_Test extends TestCase {
 	public function test_mysqli_connection_on_a_single_site_is_supported() {
 		$database = self::database_with_connection( self::mysqli_connection() );
 
-		$this->assertSame( '', Command::refusal_reason( $database, false, self::NO_DATABASE_CONSTANTS ) );
+		$this->assertSame( '', Undo_Command::refusal_reason( $database, false, self::NO_DATABASE_CONSTANTS ) );
 	}
 
 	public function test_subclass_of_mysqli_is_supported() {
 		$database = self::database_with_connection( new Mysqli_Subclass_Stub() );
 
-		$this->assertSame( '', Command::refusal_reason( $database, false, self::NO_DATABASE_CONSTANTS ) );
+		$this->assertSame( '', Undo_Command::refusal_reason( $database, false, self::NO_DATABASE_CONSTANTS ) );
 	}
 
 	public function test_multisite_is_refused_even_with_a_mysqli_connection() {
 		$database = self::database_with_connection( self::mysqli_connection() );
 
-		$this->assertSame( self::MULTISITE_MESSAGE, Command::refusal_reason( $database, true, self::NO_DATABASE_CONSTANTS ) );
+		$this->assertSame( self::MULTISITE_MESSAGE, Undo_Command::refusal_reason( $database, true, self::NO_DATABASE_CONSTANTS ) );
 	}
 
 	public function data_sqlite_signals() {
@@ -82,11 +82,11 @@ final class Command_Test extends TestCase {
 	public function test_sqlite_is_refused_and_named( $database, $database_constants ) {
 		$database->dbh = new \stdClass();
 
-		$this->assertSame( self::SQLITE_MESSAGE, Command::refusal_reason( $database, false, $database_constants ) );
+		$this->assertSame( self::SQLITE_MESSAGE, Undo_Command::refusal_reason( $database, false, $database_constants ) );
 	}
 
 	public function test_sqlite_drop_in_without_a_connection_is_refused_and_named() {
-		$this->assertSame( self::SQLITE_MESSAGE, Command::refusal_reason( new \WP_SQLite_DB(), false, self::NO_DATABASE_CONSTANTS ) );
+		$this->assertSame( self::SQLITE_MESSAGE, Undo_Command::refusal_reason( new \WP_SQLite_DB(), false, self::NO_DATABASE_CONSTANTS ) );
 	}
 
 	public function data_connections_that_are_not_mysqli() {
@@ -102,7 +102,7 @@ final class Command_Test extends TestCase {
 	 * @dataProvider data_connections_that_are_not_mysqli
 	 */
 	public function test_connection_that_is_not_mysqli_is_refused( $database ) {
-		$this->assertSame( self::NO_MYSQLI_MESSAGE, Command::refusal_reason( $database, false, self::NO_DATABASE_CONSTANTS ) );
+		$this->assertSame( self::NO_MYSQLI_MESSAGE, Undo_Command::refusal_reason( $database, false, self::NO_DATABASE_CONSTANTS ) );
 	}
 
 	public function test_database_type_other_than_sqlite_does_not_name_sqlite() {
@@ -110,7 +110,7 @@ final class Command_Test extends TestCase {
 
 		$this->assertSame(
 			self::NO_MYSQLI_MESSAGE,
-			Command::refusal_reason(
+			Undo_Command::refusal_reason(
 				$database,
 				false,
 				array(
@@ -126,7 +126,7 @@ final class Command_Test extends TestCase {
 
 		$this->assertSame(
 			'',
-			Command::refusal_reason(
+			Undo_Command::refusal_reason(
 				$database,
 				false,
 				array(
@@ -139,7 +139,7 @@ final class Command_Test extends TestCase {
 
 	public function test_subcommands_are_enable_disable_list_show_revert_and_last() {
 		$subcommands = array();
-		foreach ( ( new ReflectionClass( Command::class ) )->getMethods( ReflectionMethod::IS_PUBLIC ) as $method ) {
+		foreach ( ( new ReflectionClass( Undo_Command::class ) )->getMethods( ReflectionMethod::IS_PUBLIC ) as $method ) {
 			// The rule WP-CLI's CommandFactory uses to turn methods into subcommands.
 			if ( ! $method->isStatic() && 0 !== strpos( $method->getName(), '__' ) ) {
 				$subcommands[] = $method->getName();
@@ -151,23 +151,43 @@ final class Command_Test extends TestCase {
 	}
 
 	public function test_list_is_registered_under_its_own_name() {
-		$doc_comment = ( new ReflectionMethod( Command::class, 'list_' ) )->getDocComment();
+		$doc_comment = ( new ReflectionMethod( Undo_Command::class, 'list_' ) )->getDocComment();
 
 		$this->assertStringContainsString( "\n\t * @subcommand list\n", $doc_comment );
 	}
 
 	public function test_class_docblock_says_what_the_command_does_and_no_longer_that_it_cannot_undo() {
-		$doc_comment = ( new ReflectionClass( Command::class ) )->getDocComment();
+		$doc_comment = ( new ReflectionClass( Undo_Command::class ) )->getDocComment();
 
 		$this->assertStringContainsString( "\n * Records what WP-CLI commands change in the database and undoes one command.\n", $doc_comment );
 		$this->assertStringNotContainsString( 'cannot undo', $doc_comment );
 	}
 
 	public function test_no_help_text_says_that_an_undo_is_recorded_or_can_be_undone() {
-		foreach ( ( new ReflectionClass( Command::class ) )->getMethods( ReflectionMethod::IS_PUBLIC ) as $method ) {
+		foreach ( ( new ReflectionClass( Undo_Command::class ) )->getMethods( ReflectionMethod::IS_PUBLIC ) as $method ) {
 			$doc_comment = (string) $method->getDocComment();
 			$this->assertStringNotContainsString( 'Recorded as', $doc_comment, $method->getName() );
 			$this->assertStringNotContainsString( 'cannot undo anything', $doc_comment, $method->getName() );
+		}
+	}
+
+	public function data_undo_subcommands() {
+		return array(
+			'revert' => array( 'revert' ),
+			'last'   => array( 'last' ),
+		);
+	}
+
+	/**
+	 * Scripts tell "nothing happened because it was unsafe" from a failure by the exit code.
+	 *
+	 * @dataProvider data_undo_subcommands
+	 */
+	public function test_the_help_of_an_undo_lists_exit_codes_0_to_3( $method_name ) {
+		$help = $this->doc_comment_text( $method_name );
+
+		foreach ( array( 0, 1, 2, 3 ) as $exit_code ) {
+			$this->assertStringContainsString( "\nExit code {$exit_code}: ", $help, 'Exit code ' . $exit_code );
 		}
 	}
 
@@ -206,7 +226,7 @@ final class Command_Test extends TestCase {
 		}
 
 		foreach ( $section['exit_codes'] as $exit_code => $meaning ) {
-			$this->assertStringContainsString( "\n{$exit_code}: {$meaning}.\n", $help, 'Exit code ' . $exit_code );
+			$this->assertStringContainsString( "\nExit code {$exit_code}: {$meaning}.\n", $help, 'Exit code ' . $exit_code );
 		}
 		$this->assertArrayHasKey( 0, $section['exit_codes'] );
 		$this->assertArrayHasKey( 1, $section['exit_codes'] );
@@ -252,7 +272,7 @@ final class Command_Test extends TestCase {
 	}
 
 	private function doc_comment_text( $method_name ) {
-		$doc_comment = ( new ReflectionMethod( Command::class, $method_name ) )->getDocComment();
+		$doc_comment = ( new ReflectionMethod( Undo_Command::class, $method_name ) )->getDocComment();
 		$lines       = array();
 		foreach ( explode( "\n", $doc_comment ) as $line ) {
 			$lines[] = preg_replace( '/^\s*\/?\*+\/?\s?/', '', rtrim( $line ) );

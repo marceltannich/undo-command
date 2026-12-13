@@ -13,23 +13,7 @@ use RuntimeException;
 /**
  * Decides whether every row of an entry can be written back exactly, and counts them.
  *
- * See docs/design.md "Restore". A table refuses the undo when it is not
- * InnoDB (only InnoDB rolls back), has no usable primary key, has columns
- * other than the recorded rows, or has a trigger or a cascading foreign key
- * for an event the restore fires: an UPDATE for an updated row, an INSERT
- * for a deleted row, a DELETE for an inserted row. Such writes would have
- * effects the verification does not see. A row refuses it when its
- * operation is unknown, its before-image or after-hash is missing or cannot
- * be decoded, its key does not match the table, or its statement would not
- * fit under max_allowed_packet. The journal tables are never restored, and
- * the row of the option that turns recording on only when the restore
- * writes it back unchanged: only `wp undo enable` and `wp undo disable`
- * change it. Every refusal names
- * the table. The checks run before anything is written. Then seal() ends
- * the check phase: inside the transaction recheck_tables() repeats the
- * table checks once the restore's reads hold the tables, recheck() repeats
- * the row checks on every batch before it is written, and table() refuses
- * any table the checks did not see.
+ * See docs/design.md "Restore".
  *
  * @since 1.0.0
  */
@@ -44,25 +28,13 @@ final class Restore_Plan {
 		'I' => 'DELETE',
 	);
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
-	/**
-	 * Reads the tables' details once.
-	 *
-	 * @var Table_Details
-	 */
+	/** @var Table_Details */
 	private $table_details;
 
 	/**
@@ -235,7 +207,6 @@ final class Restore_Plan {
 	 */
 	public function check_recheck_count() {
 		if ( $this->rechecked_count !== $this->row_count ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( sprintf( 'The entry had %d rows when it was checked and %d when it was written', $this->row_count, $this->rechecked_count ) );
 		}
 	}
@@ -243,7 +214,6 @@ final class Restore_Plan {
 	/**
 	 * The row checks of check() and recheck().
 	 *
-	 * @param array[] $rows Journal rows.
 	 * @throws RuntimeException With a message that names the table, when a row or its table refuses the undo.
 	 * @return array[] Per row its `operation` and `table_key`.
 	 */
@@ -400,8 +370,6 @@ final class Restore_Plan {
 	/**
 	 * Refuses a table with a trigger or a cascading foreign key for the event the restore fires.
 	 *
-	 * @param array  $details Table details.
-	 * @param string $event   `UPDATE`, `INSERT` or `DELETE`.
 	 * @throws RuntimeException When one would fire.
 	 */
 	private function check_event( array $details, string $event ) {
@@ -444,7 +412,7 @@ final class Restore_Plan {
 		// The options table's collation compares option names without regard to case. A
 		// statement that renames options, such as a search-replace, records this row
 		// unchanged; writing it back as it was changes nothing, so only that is allowed.
-		if ( $this->is_options_table( $details ) && isset( $before_row['option_name'] ) && strtolower( (string) $before_row['option_name'] ) === Command::ENABLED_OPTION
+		if ( $this->is_options_table( $details ) && isset( $before_row['option_name'] ) && strtolower( (string) $before_row['option_name'] ) === Undo_Command::ENABLED_OPTION
 			&& ( 'U' !== $operation || null === $after_hash || ! hash_equals( (string) $after_hash, Row_Image::after_hash( $before_row ) ) )
 		) {
 			self::refuse_enabled_option( $details['name'] );
@@ -466,9 +434,6 @@ final class Restore_Plan {
 
 	/**
 	 * Whether a table is the site's options table.
-	 *
-	 * @param array $details Table details.
-	 * @return bool
 	 */
 	private function is_options_table( array $details ): bool {
 		return '' !== $this->options_table && array() !== Table_Details::matching_names( $details['name'], array( $this->options_table ), $this->lower_case_table_names );
@@ -492,7 +457,7 @@ final class Restore_Plan {
 				$rows = $this->queries->read_rows(
 					'SELECT COUNT(*) AS enabled_rows FROM ' . $this->quoted_table( $details )
 					. ' WHERE ' . Key_Queries::key_condition( $this->database, $details, $batch, $this->results_charset )
-					. $this->database->prepare( ' AND option_name = %s', Command::ENABLED_OPTION )
+					. $this->database->prepare( ' AND option_name = %s', Undo_Command::ENABLED_OPTION )
 				);
 			} catch ( RuntimeException $read_failed ) {
 				self::refuse( $details['name'], 'it cannot be read: ' . rtrim( $read_failed->getMessage(), '.' ) );
@@ -506,18 +471,15 @@ final class Restore_Plan {
 	/**
 	 * Refuses a row of the option that turns recording on.
 	 *
-	 * @param string $table_name The options table.
 	 * @throws RuntimeException Always.
 	 */
 	private static function refuse_enabled_option( string $table_name ) {
-		self::refuse( $table_name, sprintf( 'a recorded row is the option %s, which only wp undo enable and wp undo disable change', Command::ENABLED_OPTION ) );
+		self::refuse( $table_name, sprintf( 'a recorded row is the option %s, which only wp undo enable and wp undo disable change', Undo_Command::ENABLED_OPTION ) );
 	}
 
 	/**
 	 * Reads a table's details and storage engine.
 	 *
-	 * @param Table_Details $table_details The reader.
-	 * @param string        $table_name    The table name.
 	 * @throws RuntimeException With a message that names the table, when it cannot be read.
 	 * @return array The details and the engine ('' when the server names none).
 	 */
@@ -536,10 +498,6 @@ final class Restore_Plan {
 
 	/**
 	 * What the table checks depend on, as one comparable text.
-	 *
-	 * @param array  $details Table details.
-	 * @param string $engine  The storage engine.
-	 * @return string
 	 */
 	private static function signature( array $details, string $engine ): string {
 		return serialize( // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Compared in memory, never stored.
@@ -563,7 +521,6 @@ final class Restore_Plan {
 	 * @throws RuntimeException Always.
 	 */
 	private static function refuse( string $table_name, string $reason ) {
-		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 		throw new RuntimeException( sprintf( 'Table %s cannot be restored: %s.', Output::printable( $table_name ), $reason ) );
 	}
 }

@@ -47,6 +47,94 @@ Feature: List, show and revert entries
       2
       """
 
+  Scenario: wp undo list shows the 50 newest entries unless --limit says otherwise, every entry as a count or ids, and cuts long command lines only in a table
+    When I run `wp db query "INSERT INTO wp_undo_entries (blog_id, command, started_at, status) SELECT 1, CONCAT('option update undo_example ', tens.d * 10 + ones.d), UTC_TIMESTAMP(), 'ready' FROM (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5) AS tens, (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS ones"`
+    And I run `wp undo list --fields=id --format=csv`
+    Then STDOUT should contain:
+      """
+      12
+      11
+      """
+    And STDOUT should not contain:
+      """
+      10
+      """
+
+    When I run `wp undo list --format=count`
+    Then STDOUT should be:
+      """
+      60
+      """
+
+    When I run `wp undo list --format=ids`
+    Then STDOUT should contain:
+      """
+      12 11 10 9 8 7 6 5 4 3 2 1
+      """
+
+    When I run `wp undo list --limit=55 --format=count`
+    Then STDOUT should be:
+      """
+      55
+      """
+
+    When I run `wp undo list --limit=3 --format=ids`
+    Then STDOUT should be:
+      """
+      60 59 58
+      """
+
+    When I run `wp db query "INSERT INTO wp_undo_entries (blog_id, command, started_at, status) VALUES (1, 'option update undo_example_long abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij', UTC_TIMESTAMP(), 'ready')"`
+    And I run `wp undo list --limit=1 --fields=command`
+    Then STDOUT should contain:
+      """
+      option update undo_example_long abcdefghijabcdefghijabcde...
+      """
+    And STDOUT should not contain:
+      """
+      option update undo_example_long abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+      """
+
+    When I run `wp undo list --limit=1 --fields=command --format=csv`
+    Then STDOUT should be:
+      """
+      command
+      "option update undo_example_long abcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+      """
+
+  Scenario Outline: wp undo list refuses a --limit that is not a whole number from 1 to 999999999 and lists nothing
+    When I run `wp option update blogname First`
+    And I try `wp undo list <option>`
+    Then the return code should be 1
+    And STDERR should be:
+      """
+      Error: --limit must be a whole number from 1 to 999999999, not <shown>.
+      """
+    And STDOUT should be empty
+
+    Examples:
+      | option              | shown      |
+      | --limit=0           | 0          |
+      | '--limit=1;DROP'    | 1;DROP     |
+      | --limit=1e3         | 1e3        |
+      | --limit=-1          | -1         |
+      | --limit=1000000000  | 1000000000 |
+
+  Scenario: wp undo list refuses a --limit with a trailing newline
+    Given a wp-cli.yml file:
+      """
+      undo list:
+        limit: "1\n"
+      """
+    When I run `wp option update blogname First`
+    And I try `wp undo list`
+    Then the return code should be 1
+    And STDERR should be:
+      """
+      Error: --limit must be a whole number from 1 to 999999999, not 1?.
+      """
+    And STDOUT should be empty
+
   Scenario: wp undo show prints the rows per table, the status, the excluded writes and the reasons
     When I run `wp post update 1 --post_title=Changed`
     And I run `wp undo show last --format=json`

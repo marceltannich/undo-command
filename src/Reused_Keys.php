@@ -12,23 +12,7 @@ use RuntimeException;
 /**
  * Finds, for rows the command deleted, a row that now exists under the same primary key, unique index or logical key.
  *
- * See docs/design.md "Conflicts". A deleted row put back beside such a row
- * would either collide with it or, where no index stops it, sit next to it:
- * WordPress reads the oldest meta row first and would show the old value,
- * and a deleted user would return beside a new account with the same login.
- * The keys are the primary key, every unique index of the table (from
- * Table_Details), and for some core tables a fixed logical key. An index
- * with a NULL in the deleted row, an empty `user_email`, and a column of a
- * kind that cannot be sent back as an exact literal skip that key: NULL
- * never collides, and for the rest the database's own duplicate key error
- * stays the safety net. Every read compares with `=` in SQL, so the
- * column's collation decides what is the same value. Rows whose primary key
- * the same entry recorded as updated or inserted are left out: the restore
- * puts them back first. Inside the restore's transaction the reads lock,
- * so that no row with such a key can be added before the COMMIT.
- *
- * Reads go per key and per 500 deleted rows. Only when one finds a newer
- * row are the rows of that group read one by one, to name the deleted row.
+ * See docs/design.md "Conflicts".
  *
  * @since 1.0.0
  */
@@ -63,18 +47,10 @@ final class Reused_Keys {
 	 */
 	private const NEWER_ROWS_LIMIT = 50000;
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
 	/**
@@ -225,8 +201,6 @@ final class Reused_Keys {
 	/**
 	 * The values of every key column of every deleted row, decoded one row at a time.
 	 *
-	 * @param array[] $key_sets     The keys.
-	 * @param array[] $deleted_rows Journal rows.
 	 * @throws RuntimeException When a before-image cannot be decoded.
 	 * @return array[] Column values by row index.
 	 */
@@ -255,7 +229,6 @@ final class Reused_Keys {
 	 * @param array $key_set    The key.
 	 * @param array $row_values Column values of the row.
 	 * @param array $details    Table details.
-	 * @return array|null
 	 */
 	private static function usable_key( array $key_set, array $row_values, array $details ) {
 		$key = array();
@@ -279,7 +252,6 @@ final class Reused_Keys {
 	 * @param bool     $locking       Whether to lock.
 	 * @param callable $recorded_keys Returns the pk_jsons the entry recorded as updated or inserted.
 	 * @throws RuntimeException When a read fails or finds too many rows.
-	 * @return string[]
 	 */
 	private function newer_keys( string $quoted_table, array $details, array $columns, array $keys, bool $locking, callable $recorded_keys ): array {
 		$pk_jsons = array();
@@ -301,7 +273,6 @@ final class Reused_Keys {
 	 * @param array[]  $keys         Values per deleted row, at least one.
 	 * @param bool     $locking      Whether to add FOR UPDATE.
 	 * @throws RuntimeException When a read fails, finds too many rows, or the query for one key alone does not fit.
-	 * @return array[]
 	 */
 	private function read( string $quoted_table, array $details, array $columns, array $keys, bool $locking ): array {
 		$query = 'SELECT ' . implode( ', ', array_map( array( Statement::class, 'quote_identifier' ), $details['primary_key'] ) )
@@ -321,7 +292,6 @@ final class Reused_Keys {
 		}
 		$rows = $this->queries->read_rows( $query );
 		if ( count( $rows ) > self::NEWER_ROWS_LIMIT ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( sprintf( 'more than %d rows hold the keys of deleted rows', self::NEWER_ROWS_LIMIT ) );
 		}
 		return $rows;
@@ -329,10 +299,6 @@ final class Reused_Keys {
 
 	/**
 	 * Whether every column exists and can be sent back as an exact literal.
-	 *
-	 * @param array    $details Table details.
-	 * @param string[] $columns The columns.
-	 * @return bool
 	 */
 	private static function comparable( array $details, array $columns ): bool {
 		foreach ( $columns as $column_name ) {
@@ -353,7 +319,6 @@ final class Reused_Keys {
 	 * @param string $table_name             The table name as the server stores it.
 	 * @param string $table_prefix           The site's table prefix.
 	 * @param int    $lower_case_table_names The server's lower_case_table_names.
-	 * @return string
 	 */
 	private static function base_name( string $table_name, string $table_prefix, int $lower_case_table_names ): string {
 		$name   = Table_Details::normalised_name( $table_name, $lower_case_table_names );

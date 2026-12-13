@@ -49,7 +49,6 @@ final class Statement {
 	const REASON_TRANSACTION           = 'transaction';
 	const REASON_LIMIT                 = 'limit';
 	const REASON_UNSUPPORTED_STATEMENT = 'unsupported_statement';
-	const REASON_PARSE_FAILURE         = 'parse_failure';
 
 	const TRANSACTION_OPEN  = 'open';
 	const TRANSACTION_CLOSE = 'close';
@@ -639,10 +638,22 @@ final class Statement {
 	}
 
 	/**
-	 * Counts UTF-8 characters without mbstring: every byte that is not a continuation byte starts one.
+	 * Quotes a table or column name for a prepare() template.
 	 *
-	 * @param string $text UTF-8 text.
-	 * @return int
+	 * A `%` in a name would read as a placeholder, so it is doubled.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $name Unquoted identifier.
+	 * @return string
+	 * @throws InvalidArgumentException For a name quote_identifier() refuses.
+	 */
+	public static function template_identifier( string $name ): string {
+		return str_replace( '%', '%%', self::quote_identifier( $name ) );
+	}
+
+	/**
+	 * Counts UTF-8 characters without mbstring: every byte that is not a continuation byte starts one.
 	 */
 	private static function character_count( string $text ): int {
 		$continuation_bytes = 0;
@@ -656,8 +667,6 @@ final class Statement {
 
 	/**
 	 * A statement that cannot be recorded.
-	 *
-	 * @return Statement
 	 */
 	private static function other(): Statement {
 		return new self( self::OTHER, array( self::REASON_UNSUPPORTED_STATEMENT ) );
@@ -665,9 +674,6 @@ final class Statement {
 
 	/**
 	 * Checks whether the statement starts with a read keyword, after leading whitespace and comments.
-	 *
-	 * @param string $sql Statement.
-	 * @return bool
 	 */
 	private static function is_read( string $sql ): bool {
 		$start = self::skip_whitespace_and_comments( $sql, 0 );
@@ -691,8 +697,6 @@ final class Statement {
 	/**
 	 * Returns the upper-cased word at an offset if it is short enough to be a keyword we look for.
 	 *
-	 * @param string $sql    Statement.
-	 * @param int    $offset Start of the word.
 	 * @return string Empty when there is no word or it is longer than any read keyword.
 	 */
 	private static function word_at( string $sql, int $offset ): string {
@@ -710,8 +714,6 @@ final class Statement {
 	/**
 	 * Skips whitespace and comments from an offset, without masking the rest of the statement.
 	 *
-	 * @param string $sql    Statement.
-	 * @param int    $offset Where to start.
 	 * @return int|null Offset of the next significant byte, or null for an unterminated or executable comment.
 	 */
 	private static function skip_whitespace_and_comments( string $sql, int $offset ) {
@@ -768,7 +770,6 @@ final class Statement {
 	 * @param string $sql    Statement.
 	 * @param int    $offset Offset of the first `-`.
 	 * @param int    $length Length of the statement.
-	 * @return bool
 	 */
 	private static function is_double_dash_comment( string $sql, int $offset, int $length ): bool {
 		if ( $offset + 1 >= $length || '-' !== $sql[ $offset + 1 ] ) {
@@ -790,7 +791,6 @@ final class Statement {
 	 * memory than the bytes it holds when a statement has millions of
 	 * literals or comments.
 	 *
-	 * @param string $sql Statement.
 	 * @return string|null Null for an unterminated literal, identifier or comment, or an executable comment.
 	 */
 	private static function mask( string $sql ) {
@@ -875,7 +875,6 @@ final class Statement {
 	/**
 	 * Finds where the statement ends: at its first `;` outside literals and comments, or at the end of the string.
 	 *
-	 * @param string $masked Masked statement.
 	 * @return int|null Offset of the end, or null when anything but whitespace follows the `;`.
 	 */
 	private static function body_end( string $masked ) {
@@ -897,8 +896,6 @@ final class Statement {
 	 * Also builds the table token() uses to decide by the first byte what kind
 	 * of token starts there; one array lookup per token instead of several
 	 * string scans keeps statements with millions of tokens within seconds.
-	 *
-	 * @return string
 	 */
 	private static function word_characters(): string {
 		if ( null === self::$word_characters ) {
@@ -1007,10 +1004,6 @@ final class Statement {
 
 	/**
 	 * Returns the text of a token from the masked copy or the original.
-	 *
-	 * @param string $source Masked or original statement.
-	 * @param array  $token  Token.
-	 * @return string
 	 */
 	private static function text( string $source, array $token ): string {
 		return substr( $source, $token[1], $token[2] - $token[1] );
@@ -1018,11 +1011,6 @@ final class Statement {
 
 	/**
 	 * Checks whether a token is a given keyword, case-insensitive.
-	 *
-	 * @param string     $masked  Masked statement.
-	 * @param array|null $token   Token.
-	 * @param string     $keyword Upper-case keyword.
-	 * @return bool
 	 */
 	private static function is_keyword( string $masked, $token, string $keyword ): bool {
 		$length = strlen( $keyword );
@@ -1034,11 +1022,6 @@ final class Statement {
 
 	/**
 	 * Checks whether a token is one punctuation character.
-	 *
-	 * @param string     $masked    Masked statement.
-	 * @param array|null $token     Token.
-	 * @param string     $character The character.
-	 * @return bool
 	 */
 	private static function is_punctuation( string $masked, $token, string $character ): bool {
 		return null !== $token && self::TOKEN_PUNCT === $token[0] && $character === $masked[ $token[1] ];
@@ -1047,8 +1030,6 @@ final class Statement {
 	/**
 	 * Returns the unquoted name of an identifier token.
 	 *
-	 * @param string     $sql   Original statement.
-	 * @param array|null $token Token.
 	 * @return string|null Null when the token is not a name.
 	 */
 	private static function identifier( string $sql, $token ) {
@@ -1071,7 +1052,6 @@ final class Statement {
 	 * @param string $masked Masked statement.
 	 * @param int    $end    End of the statement body.
 	 * @param int    $offset Offset after `UPDATE`.
-	 * @return Statement
 	 */
 	private static function parse_update( string $sql, string $masked, int $end, int $offset ): Statement {
 		$token = self::token( $masked, $offset, $end );
@@ -1109,7 +1089,6 @@ final class Statement {
 	 * @param string $masked Masked statement.
 	 * @param int    $end    End of the statement body.
 	 * @param int    $offset Offset after `DELETE`.
-	 * @return Statement
 	 */
 	private static function parse_delete( string $sql, string $masked, int $end, int $offset ): Statement {
 		$token = self::token( $masked, $offset, $end );
@@ -1151,7 +1130,6 @@ final class Statement {
 	 * @param string     $statement_class UPDATE or DELETE.
 	 * @param string     $table           Table name.
 	 * @param string[]   $set_columns     `SET` columns of an update.
-	 * @return Statement
 	 */
 	private static function parse_where_order_limit( string $sql, string $masked, int $end, $token, string $statement_class, string $table, array $set_columns ): Statement {
 		$where   = null;
@@ -1378,11 +1356,6 @@ final class Statement {
 
 	/**
 	 * Upper-cased text of a word, at most 20 bytes: longer words are no keyword or function on any list.
-	 *
-	 * @param string $masked Masked statement.
-	 * @param int    $start  Start of the word.
-	 * @param int    $end    End of the word.
-	 * @return string
 	 */
 	private static function upper_text( string $masked, int $start, int $end ): string {
 		return $end - $start > 20 ? '' : strtoupper( substr( $masked, $start, $end - $start ) );
@@ -1399,7 +1372,6 @@ final class Statement {
 	 * @param int    $offset  Start of the run.
 	 * @param int    $landing End of the run.
 	 * @param int    $end     End of the statement body.
-	 * @return int
 	 */
 	private static function skip_landing( string $masked, int $offset, int $landing, int $end ): int {
 		if ( $landing >= $end || false === strpos( self::DIGITS, $masked[ $landing - 1 ] ) ) {
@@ -1418,9 +1390,6 @@ final class Statement {
 	/**
 	 * What a run of skipped bytes leaves before the next token.
 	 *
-	 * @param string $masked  Masked statement.
-	 * @param int    $offset  Start of the run.
-	 * @param int    $landing End of the run.
 	 * @return string|null '' after a comma, 'value' after a number or string, null when the run was only whitespace.
 	 */
 	private static function kind_of_skipped_bytes( string $masked, int $offset, int $landing ) {
@@ -1440,7 +1409,6 @@ final class Statement {
 	 * @param int    $mode          MODE_SET or MODE_WHERE.
 	 * @param string $previous_kind '', 'word', 'qualified' or 'value'.
 	 * @param string $previous_word The word, upper case, when $previous_kind is 'word'.
-	 * @return bool
 	 */
 	private static function may_precede_parenthesis( int $mode, string $previous_kind, string $previous_word ): bool {
 		if ( '' === $previous_kind ) {
@@ -1460,7 +1428,6 @@ final class Statement {
 	 * @param string $masked Masked statement, in which comments are spaces.
 	 * @param int    $start  Start offset.
 	 * @param int    $end    End offset.
-	 * @return string
 	 */
 	private static function trimmed_slice( string $sql, string $masked, int $start, int $end ): string {
 		$start += self::span( $masked, self::WHITESPACE, $start, $end );
@@ -1544,7 +1511,6 @@ final class Statement {
 	 * @param int    $end    End of the statement body.
 	 * @param int    $offset Offset after the `=`.
 	 * @param string $column The assigned column, unquoted.
-	 * @return bool
 	 */
 	private static function is_values_of( string $sql, string $masked, int $end, int $offset, string $column ): bool {
 		$token = self::token( $masked, $offset, $end );
@@ -1575,7 +1541,6 @@ final class Statement {
 	 * @param string $masked Masked statement.
 	 * @param int    $end    End of the statement body.
 	 * @param int    $offset Offset after `INSERT`.
-	 * @return Statement
 	 */
 	private static function parse_insert( string $sql, string $masked, int $end, int $offset ): Statement {
 		$token = self::token( $masked, $offset, $end );
@@ -1762,7 +1727,6 @@ final class Statement {
 	 * @param string $characters Allowed bytes.
 	 * @param int    $offset     Start.
 	 * @param int    $end        End of the statement body.
-	 * @return int
 	 */
 	private static function span( string $subject, string $characters, int $offset, int $end ): int {
 		return $offset < $end ? strspn( $subject, $characters, $offset, $end - $offset ) : 0;
@@ -1773,7 +1737,6 @@ final class Statement {
 	 *
 	 * @param string $body  Text between the quotes, as written.
 	 * @param string $quote The quote character.
-	 * @return string
 	 */
 	private static function unescape( string $body, string $quote ): string {
 		$stops  = '\\' . $quote;
@@ -1813,7 +1776,6 @@ final class Statement {
 	 * @param string $masked  Masked statement.
 	 * @param int    $end     End of the statement body.
 	 * @param int    $offset  Offset after the keyword.
-	 * @return Statement
 	 */
 	private static function parse_transaction_control( string $keyword, string $masked, int $end, int $offset ): Statement {
 		$words = self::remaining_words( $masked, $offset, $end );
@@ -1866,9 +1828,6 @@ final class Statement {
 
 	/**
 	 * A transaction control statement.
-	 *
-	 * @param string|null $effect TRANSACTION_OPEN, TRANSACTION_CLOSE or null.
-	 * @return Statement
 	 */
 	private static function transaction( $effect ): Statement {
 		return new self( self::TRANSACTION, array( self::REASON_TRANSACTION ), null, null, array(), array(), array(), $effect );
@@ -1884,7 +1843,6 @@ final class Statement {
 	 * @param string $masked Masked statement.
 	 * @param int    $offset Where to start.
 	 * @param int    $end    End of the statement body.
-	 * @return string[]
 	 */
 	private static function remaining_words( string $masked, int $offset, int $end ): array {
 		$words = array();
@@ -1915,7 +1873,6 @@ final class Statement {
 	 * @param string $masked Masked statement.
 	 * @param int    $end    End of the statement body.
 	 * @param int    $offset Offset after `SET`.
-	 * @return Statement
 	 */
 	private static function parse_set( string $sql, string $masked, int $end, int $offset ): Statement {
 		$names_autocommit = false;
@@ -1927,7 +1884,7 @@ final class Statement {
 			$mentions = false;
 			$token    = self::token( $masked, $offset, $end );
 			while ( null !== $token && ! self::is_punctuation( $masked, $token, '=' ) && ! self::is_punctuation( $masked, $token, ',' ) && ! self::is_punctuation( $masked, $token, ':' ) ) {
-				$mentions = $mentions || self::names_autocommit( $sql, $masked, $token );
+				$mentions = $mentions || self::names_autocommit( $sql, $token );
 				if ( count( $target ) < 3 ) {
 					$target[] = $token;
 				}
@@ -1979,13 +1936,8 @@ final class Statement {
 	 * accepts `@@session.'autocommit'`) and any part of a system variable
 	 * (`@@autocommit`, `@@x.autocommit`, @@`autocommit`). A user variable
 	 * (`@autocommit`) is not the system variable.
-	 *
-	 * @param string $sql    Original statement.
-	 * @param string $masked Masked statement.
-	 * @param array  $token  Token.
-	 * @return bool
 	 */
-	private static function names_autocommit( string $sql, string $masked, array $token ): bool {
+	private static function names_autocommit( string $sql, array $token ): bool {
 		if ( self::TOKEN_SYSTEM_VARIABLE === $token[0] ) {
 			$name = substr( $sql, $token[1] + 2, $token[2] - $token[1] - 2 );
 			$name = str_replace( '`', '', $name );
@@ -2005,7 +1957,6 @@ final class Statement {
 	 *
 	 * @param string $masked Masked statement.
 	 * @param array  $target The first tokens of the target, at most three.
-	 * @return bool
 	 */
 	private static function is_plain_session_autocommit( string $masked, array $target ): bool {
 		$texts = array();

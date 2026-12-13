@@ -1,4 +1,4 @@
-Feature: The recorder under attack: transactions it does not see, arguments it cannot store, secrets it must not keep
+Feature: The recorder with transactions it does not see, arguments it cannot store and secrets it must not keep
 
   # With autocommit off, every statement after a COMMIT starts a new
   # transaction. The recorder clears its flag at the COMMIT, so its closing
@@ -96,7 +96,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
     Given a WP install
 
     When I try `wp undo enable`
-    And I run `wp option update undo_test_mirror 'mysql://wp:p@ssw0rd-QA@db.example.com/wp'`
+    And I run `wp option update undo_test_mirror 'mysql://wp:p@ssw0rd-Z9@db.example.com/wp'`
     And I run `wp db query "SELECT command FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should contain:
       """
@@ -104,7 +104,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       """
     And STDOUT should not contain:
       """
-      ssw0rd-QA
+      ssw0rd-Z9
       """
 
   # WP-CLI reads `--user_pass s3cret` as the flag --user_pass and a
@@ -113,7 +113,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
     Given a WP install
 
     When I try `wp undo enable`
-    And I try `wp user update 1 --display_name=QA --user_pass s3cret-QA-4242`
+    And I try `wp user update 1 --display_name=Editor --user_pass s3cret-Z9-4242`
     And I run `wp db query "SELECT command FROM wp_undo_entries" --skip-column-names`
     Then STDOUT should contain:
       """
@@ -121,7 +121,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       """
     And STDOUT should not contain:
       """
-      s3cret-QA-4242
+      s3cret-Z9-4242
       """
 
   Scenario: --debug=undo prints no value on any decision path
@@ -192,7 +192,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       add_action(
         'shutdown',
         function () {
-          if ( 'Late' !== getenv( 'UNDO_QA_LATE_WRITE' ) ) {
+          if ( 'Late' !== getenv( 'UNDO_TEST_LATE_WRITE' ) ) {
             return;
           }
           register_shutdown_function(
@@ -206,7 +206,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       """
 
     When I try `wp undo enable`
-    And I run `env UNDO_QA_LATE_WRITE=Late wp option get siteurl`
+    And I run `env UNDO_TEST_LATE_WRITE=Late wp option get siteurl`
     And I run `wp option get blogname`
     Then STDOUT should be:
       """
@@ -230,7 +230,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       add_action(
         'shutdown',
         function () {
-          if ( 'Commit' !== getenv( 'UNDO_QA_LATE_COMMIT' ) ) {
+          if ( 'Commit' !== getenv( 'UNDO_TEST_LATE_COMMIT' ) ) {
             return;
           }
           register_shutdown_function(
@@ -251,7 +251,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       """
 
     When I try `wp undo enable`
-    And I run `env WP_CLI_UNDO=0 UNDO_QA_LATE_COMMIT=Commit wp eval-file open-transaction.php`
+    And I run `env WP_CLI_UNDO=0 UNDO_TEST_LATE_COMMIT=Commit wp eval-file open-transaction.php`
     And I run `wp option get blogname`
     Then STDOUT should be:
       """
@@ -259,7 +259,7 @@ Feature: The recorder under attack: transactions it does not see, arguments it c
       """
 
     When I run `wp option update blogname Before`
-    And I run `env UNDO_QA_LATE_COMMIT=Commit wp eval-file open-transaction.php`
+    And I run `env UNDO_TEST_LATE_COMMIT=Commit wp eval-file open-transaction.php`
     And I run `wp option get blogname`
     Then STDOUT should be:
       """

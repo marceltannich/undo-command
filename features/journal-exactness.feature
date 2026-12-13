@@ -48,8 +48,7 @@ Feature: A ready entry holds every row a real command changed, with the values f
       $before  = unserialize( file_get_contents( $args[0] ) );
       $after   = unserialize( file_get_contents( $args[1] ) );
       $entry   = $wpdb->get_row( "SELECT id, command, status, partial_reasons, row_count FROM {$wpdb->prefix}undo_entries WHERE command NOT LIKE 'eval-file snapshot.php%' ORDER BY id DESC LIMIT 1", ARRAY_A );
-      $journal = new Tannich\Undo_Command\Journal_Reader( $wpdb, new Tannich\Undo_Command\Journal( $wpdb ) );
-      $rows    = $journal->rows_of_entry( (int) $entry['id'] );
+      $rows    = $wpdb->get_results( $wpdb->prepare( "SELECT table_name, pk_json, operation, before_data, after_hash FROM {$wpdb->prefix}undo_rows WHERE entry_id = %d ORDER BY seq", (int) $entry['id'] ), ARRAY_A );
       $undone  = $after;
       $wrong   = 0;
       foreach ( $rows as $row ) {
@@ -66,7 +65,7 @@ Feature: A ready entry holds every row a real command changed, with the values f
         if ( 'I' === $row['operation'] ) {
           unset( $undone[ $table ][ $key ] );
         } else {
-          $image = $row['before'];
+          $image = Tannich\Undo_Command\Row_Image::decode_before_data( $row['before_data'] );
           ksort( $image );
           $undone[ $table ][ $key ] = $image;
         }
@@ -223,7 +222,7 @@ Feature: A ready entry holds every row a real command changed, with the values f
       recording	1	1	1
       """
 
-  # Found by QA: the entry row is created only when the insert is settled,
+  # Regression: the entry row is created only when the insert is settled,
   # at the next statement. A command killed before that leaves a committed
   # insert and no entry at all, so nothing shows that the command ran.
   Scenario: A command killed right after its only insert leaves an entry with status recording
@@ -252,7 +251,7 @@ Feature: A ready entry holds every row a real command changed, with the values f
       recording	1
       """
 
-  # Found by QA: rows are held across statements for a batch. When the
+  # Regression: rows are held across statements for a batch. When the
   # closer finds autocommit off although it saw no transaction (turned off
   # past the query filter), it drops the held rows, as design.md says, but
   # adds no reason: the entry closes `ready` without the rows of writes that

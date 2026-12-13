@@ -12,14 +12,7 @@ use RuntimeException;
 /**
  * Deletes entries older than 30 days, and their rows, when an entry closes.
  *
- * See docs/design.md "Retention and limits". Entries go first, then their
- * rows, so that an interrupted prune leaves rows without an entry, never an
- * entry that lost some of its rows; the next prune that deletes expired
- * entries finds rows whose entry does not exist and deletes them. Every statement is short and goes by primary
- * key, so that a second process that records at the same time is never
- * blocked or touched. One close deletes at most 1,000 entries and 50,000
- * rows. The policy is here; Journal runs the queries. The caps are fixed in
- * 1.0.0: tests lower them through the constructor, nothing else can.
+ * See docs/design.md "Retention and limits". The policy is here; Journal runs the queries. Tests lower the caps through the constructor.
  *
  * @since 1.0.0
  */

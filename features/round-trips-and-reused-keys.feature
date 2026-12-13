@@ -1,4 +1,4 @@
-Feature: wp undo revert never hides newer data, and round trips of more commands
+Feature: Round trips of more commands, and deleted rows whose keys a later write took again
 
   # The checksums.php of round-trips.feature: one checksum per table, journal
   # tables and transient rows left out.

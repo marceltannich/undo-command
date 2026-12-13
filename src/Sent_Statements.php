@@ -164,8 +164,6 @@ final class Sent_Statements {
 
 	/**
 	 * Takes a statement as the last one `$wpdb` sent, with nothing seen about it.
-	 *
-	 * @param string $query The statement.
 	 */
 	private function note_confirmed( string $query ) {
 		$this->last_seen_query     = $query;

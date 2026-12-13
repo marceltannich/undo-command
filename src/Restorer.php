@@ -13,20 +13,7 @@ use Throwable;
 /**
  * Runs `wp undo revert` and `wp undo last`: every check, then the restore in one transaction.
  *
- * See docs/design.md "Undoing". Before anything is read for the restore:
- * the refusal checks of `wp undo enable`, both journal tables and their
- * structure, and the session check (Restore_Session). Then the order of checks: the entry is `ready`; no later
- * entry that is not undone touched the same rows; every row and table can
- * be restored exactly (Restore_Plan); no row changed since the command
- * (Conflicts). `--dry-run` stops there. After the confirmation, one
- * transaction locks the entry and repeats the checks with locking reads,
- * writes the rows in reverse `seq` order, each batch checked again right
- * before it is written, reads every row back with locking reads, compares
- * it with its before-image, marks the entry `undone` and commits. Any
- * conflict, mismatch, failed statement or database error before the COMMIT
- * rolls everything back, and so does any other error or exception. Nothing
- * is written on a refusal or a declined confirmation. Rows are handled in
- * batches, never the whole entry at once.
+ * See docs/design.md "Undoing".
  *
  * @since 1.0.0
  */
@@ -58,11 +45,7 @@ final class Restorer {
 	 */
 	private const DUPLICATE_KEY_ERRORS = array( 1062, 1586 );
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
 	/**
@@ -72,39 +55,19 @@ final class Restorer {
 	 */
 	private $output;
 
-	/**
-	 * The journal.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
-	/**
-	 * Reads the journal.
-	 *
-	 * @var Journal_Reader
-	 */
+	/** @var Journal_Reader */
 	private $reader;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
-	/**
-	 * The memory guard.
-	 *
-	 * @var Recording_Limits
-	 */
+	/** @var Recording_Limits */
 	private $limits;
 
-	/**
-	 * Reads the session, and sets and sets back what the restore changes in it.
-	 *
-	 * @var Restore_Session
-	 */
+	/** @var Restore_Session */
 	private $restore_session;
 
 	/**
@@ -162,23 +125,22 @@ final class Restorer {
 	 * @param bool     $dry_run  Whether to stop after the checks.
 	 * @param callable $confirm  Asks the user.
 	 * @throws RuntimeException When a check cannot run or refuses the undo.
-	 * @return int
 	 */
 	private function checked_revert( $entry_id, bool $dry_run, callable $confirm ): int {
-		$refusal = Command::site_refusal_reason( $this->database );
+		$refusal = Undo_Command::site_refusal_reason( $this->database );
 		if ( '' !== $refusal ) {
 			call_user_func( $this->output, 'error', $refusal );
 			return self::EXIT_ERROR;
 		}
-		$this->session  = $this->restore_session->read();
-		$schema         = new Journal_Schema( $this->database, $this->journal );
-		$missing_tables = $this->queries->run(
+		$this->session       = $this->restore_session->read();
+		$schema              = new Journal_Schema( $this->database, $this->journal );
+		$missing_table_error = $this->queries->run(
 			function () use ( $schema ) {
-				return $schema->missing_tables_for( (int) $this->session['lower_case_table_names'] );
+				return $schema->missing_table_error( (int) $this->session['lower_case_table_names'] );
 			}
 		);
-		if ( array() !== $missing_tables ) {
-			return $this->fail( self::EXIT_ERROR, sprintf( "The journal table %s is missing. Run 'wp undo enable' to create it", $missing_tables[0] ) );
+		if ( '' !== $missing_table_error ) {
+			return $this->fail( self::EXIT_ERROR, $missing_table_error );
 		}
 		// The restore locks the entry row and marks it in the transaction: only InnoDB tables of the defined structure can do that.
 		$journal_difference = $this->queries->run(
@@ -245,11 +207,6 @@ final class Restorer {
 
 	/**
 	 * The transaction: lock, check again, write, verify, mark undone, commit.
-	 *
-	 * @param int          $id        The entry.
-	 * @param Restore_Plan $plan      The checked tables.
-	 * @param Conflicts    $conflicts The conflict check.
-	 * @return int
 	 */
 	private function apply( int $id, Restore_Plan $plan, Conflicts $conflicts ): int {
 		// wpdb reconnects after a lost connection and sends the statement
@@ -286,7 +243,6 @@ final class Restorer {
 	 * @param Conflicts    $conflicts  The conflict check.
 	 * @param mixed        $connection The connection object the transaction runs on.
 	 * @throws RuntimeException When a statement fails; the caller rolls back.
-	 * @return int
 	 */
 	private function apply_in_transaction( int $id, Restore_Plan $plan, Conflicts $conflicts, $connection ): int {
 		$status = $this->reader->locked_status( $id );
@@ -313,7 +269,7 @@ final class Restorer {
 		$plan->check_recheck_count();
 		$mismatch_count = $this->count_mismatches( $id, $plan, $conflicts );
 		if ( $mismatch_count > 0 ) {
-			return $this->roll_back_and_fail( self::EXIT_ERROR, sprintf( 'Entry %d was not restored: %s did not match the recorded state after the restore. The transaction was rolled back', $id, self::rows( $mismatch_count, 'row' ) ) );
+			return $this->roll_back_and_fail( self::EXIT_ERROR, sprintf( 'Entry %d was not restored: %s did not match the recorded state after the restore', $id, self::rows( $mismatch_count, 'row' ) ) );
 		}
 		$this->queries->run(
 			function () use ( $id ) {
@@ -367,8 +323,10 @@ final class Restorer {
 					if ( 'I' === $row['operation'] ) {
 						$statement = Restore_Statements::delete( $this->database, $quoted_table, $details, Row_Image::pk_values( $row['pk_json'] ), $results_charset );
 					} else {
+						$this->check_memory( Recording_Limits::RESTORE_DECODE_FACTOR * strlen( (string) $row['before_data'] ), 'decode a recorded row of table %s', $details['name'] );
 						$before_row = Row_Image::decode_before_data( (string) $row['before_data'] );
-						$statement  = 'U' === $row['operation']
+						$this->check_memory( Recording_Limits::RESTORE_WRITE_COPIES * Before_Image::fetched_bytes( $before_row ), 'write a row of table %s back', $details['name'] );
+						$statement = 'U' === $row['operation']
 							? Restore_Statements::update( $this->database, $quoted_table, $details, $before_row, $results_charset )
 							: Restore_Statements::insert( $this->database, $quoted_table, $details, $before_row );
 						unset( $before_row );
@@ -380,6 +338,20 @@ final class Restorer {
 				}
 			}
 		);
+	}
+
+	/**
+	 * Stops the restore before a step would take PHP close to its memory limit, so that it fails with exit code 1, not a fatal error.
+	 *
+	 * @param int    $more_bytes The memory the next step is predicted to need.
+	 * @param string $step       What the step does, with %s for the table.
+	 * @param string $table_name The table.
+	 * @throws RuntimeException When the memory guard fires; the caller rolls back.
+	 */
+	private function check_memory( int $more_bytes, string $step, string $table_name ) {
+		if ( $this->limits->memory_would_be_close( $more_bytes ) ) {
+			throw new RuntimeException( "PHP's memory limit is too close to " . sprintf( $step, Output::printable( $table_name ) ) );
+		}
 	}
 
 	/**
@@ -397,10 +369,8 @@ final class Restorer {
 				if ( false === $this->database->query( $this->queries->text( $statement . Journal::QUERY_MARKER ) ) ) {
 					$error_number = Database_State::last_error_number( $this->database );
 					if ( in_array( $error_number, self::DUPLICATE_KEY_ERRORS, true ) ) {
-						// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 						throw new RuntimeException( sprintf( 'A restore write to table %s failed: the database refused a duplicate key%s (MySQL error %d). Rows are written back one at a time, so an entry whose command swapped unique values between rows cannot be undone', Output::printable( $table_name ), self::duplicate_key_name( (string) $this->database->last_error, $table_name ), $error_number ) );
 					}
-					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 					throw new RuntimeException( sprintf( 'A restore write to table %s failed (MySQL error %d)', Output::printable( $table_name ), $error_number ) );
 				}
 			}
@@ -415,7 +385,6 @@ final class Restorer {
 	 * @param Conflicts    $conflicts The conflict check.
 	 * @param bool         $locking   Whether to lock the rows, inside the transaction.
 	 * @throws RuntimeException When a read fails.
-	 * @return int
 	 */
 	private function count_conflicts( int $id, Restore_Plan $plan, Conflicts $conflicts, bool $locking ): int {
 		$conflict_count = 0;
@@ -449,7 +418,6 @@ final class Restorer {
 	 * @param Restore_Plan $plan      The checked tables.
 	 * @param Conflicts    $conflicts Reads the rows and hashes them.
 	 * @throws RuntimeException When a read fails.
-	 * @return int
 	 */
 	private function count_mismatches( int $id, Restore_Plan $plan, Conflicts $conflicts ): int {
 		$mismatch_count = 0;
@@ -477,8 +445,6 @@ final class Restorer {
 	/**
 	 * The rows of a batch grouped by table, in the order of the batch.
 	 *
-	 * @param Restore_Plan $plan The checked tables.
-	 * @param array[]      $rows Journal rows.
 	 * @return array[] Each with `details` and `rows`.
 	 */
 	private function rows_by_table( Restore_Plan $plan, array $rows ): array {
@@ -498,9 +464,6 @@ final class Restorer {
 
 	/**
 	 * Prints what the undo restores, per table and operation.
-	 *
-	 * @param array        $entry The entry.
-	 * @param Restore_Plan $plan  The checked rows.
 	 */
 	private function summarise( array $entry, Restore_Plan $plan ) {
 		call_user_func( $this->output, 'log', sprintf( 'Entry %d: %s', (int) $entry['id'], Output::printable( (string) $entry['command'] ) ) );
@@ -531,7 +494,6 @@ final class Restorer {
 	 * @param string $status The entry's status.
 	 * @param array  $entry  The entry, for its reasons.
 	 * @param string $name   How the messages name the entry.
-	 * @return int|null
 	 */
 	private function refuse_status( string $status, array $entry, string $name ) {
 		switch ( $status ) {
@@ -555,9 +517,7 @@ final class Restorer {
 	/**
 	 * Refuses the undo when a later entry that is not undone touched the same rows.
 	 *
-	 * @param int $id The entry.
 	 * @throws RuntimeException When the read fails.
-	 * @return int|null
 	 */
 	private function refuse_later_entry( int $id ) {
 		$later_entry = $this->reader->newest_later_entry_touching( $id, (int) $this->session['lower_case_table_names'] );
@@ -569,7 +529,6 @@ final class Restorer {
 	 *
 	 * @param int   $id          The entry.
 	 * @param array $later_entry `id` and `status` of the later entry.
-	 * @return string
 	 */
 	private static function later_entry_message( int $id, array $later_entry ): string {
 		if ( Journal::STATUS_READY === $later_entry['status'] ) {
@@ -585,9 +544,6 @@ final class Restorer {
 
 	/**
 	 * The message of an error the restore did not expect: its class and message, printable.
-	 *
-	 * @param Throwable $unexpected The error or exception.
-	 * @return string
 	 */
 	private static function unexpected( Throwable $unexpected ): string {
 		return sprintf( 'The undo stopped on an unexpected %s: %s', get_class( $unexpected ), Output::printable( rtrim( $unexpected->getMessage(), '.' ) ) );
@@ -598,10 +554,6 @@ final class Restorer {
 	 *
 	 * Only the index name is taken from the server's message, never the
 	 * value it quotes. MySQL 8.0 writes the key as `<table>.<index>`.
-	 *
-	 * @param string $database_error The server's message.
-	 * @param string $table_name     The table written.
-	 * @return string
 	 */
 	private static function duplicate_key_name( string $database_error, string $table_name ): string {
 		$marker   = " for key '";
@@ -620,7 +572,6 @@ final class Restorer {
 	 * Sets wpdb's reconnect retries and returns the previous value, or null when wpdb has none.
 	 *
 	 * @param int|null $retries The retries, or null to leave them.
-	 * @return int|null
 	 */
 	private function set_reconnect_retries( $retries ) {
 		if ( null === $retries || ! property_exists( $this->database, 'reconnect_retries' ) ) {
@@ -647,9 +598,10 @@ final class Restorer {
 	/**
 	 * Rolls the transaction back and reports why, or only rolls back when the message is ''.
 	 *
+	 * Only a ROLLBACK that worked is reported as one; a failed one says that the server rolls back when the process ends.
+	 *
 	 * @param int    $exit_code The exit code to return.
 	 * @param string $message   Why, without "Nothing was changed".
-	 * @return int
 	 */
 	private function roll_back_and_fail( int $exit_code, string $message ): int {
 		try {
@@ -662,7 +614,7 @@ final class Restorer {
 			);
 			return $exit_code;
 		}
-		return '' === $message ? $exit_code : $this->fail( $exit_code, $message );
+		return '' === $message ? $exit_code : $this->fail( $exit_code, self::sentence( $message ) . ' The transaction was rolled back' );
 	}
 
 	/**
@@ -670,7 +622,6 @@ final class Restorer {
 	 *
 	 * @param int    $exit_code The exit code to return.
 	 * @param string $message   Why.
-	 * @return int
 	 */
 	private function fail( int $exit_code, string $message ): int {
 		call_user_func( $this->output, 'error', self::sentence( $message ) . ' Nothing was changed.' );
@@ -679,9 +630,6 @@ final class Restorer {
 
 	/**
 	 * A message as a sentence: capital first letter, one full stop.
-	 *
-	 * @param string $message The message.
-	 * @return string
 	 */
 	private static function sentence( string $message ): string {
 		$message = trim( $message );
@@ -693,7 +641,6 @@ final class Restorer {
 	 *
 	 * @param int    $count The count.
 	 * @param string $noun  The noun in the singular.
-	 * @return string
 	 */
 	private static function rows( int $count, string $noun ): string {
 		return sprintf( '%d %s%s', $count, $noun, 1 === $count ? '' : 's' );

@@ -149,6 +149,13 @@ final class Fake_Database {
 			// The session read again at close.
 			return array_merge( $this->session, array( 'database_name' => $this->database_name ) );
 		}
+		if ( false !== strpos( $query, 'AS row_total' ) ) {
+			// The fake keeps no journal rows.
+			return array(
+				'row_total'  => '0',
+				'byte_total' => '0',
+			);
+		}
 		return null;
 	}
 

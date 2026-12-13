@@ -197,10 +197,6 @@ final class Key_Queries {
 
 	/**
 	 * A column alias that no column of the table has, so that it cannot hide a column in the result.
-	 *
-	 * @param array  $details Table details.
-	 * @param string $alias   The alias wanted.
-	 * @return string
 	 */
 	private static function free_alias( array $details, string $alias ): string {
 		$column_names = array_map( 'strtolower', array_map( 'strval', array_keys( $details['columns'] ) ) );
@@ -250,9 +246,6 @@ final class Key_Queries {
 
 	/**
 	 * The primary key columns, quoted and joined with commas.
-	 *
-	 * @param array $details Table details.
-	 * @return string
 	 */
 	private static function quoted_key_columns( array $details ): string {
 		return implode( ', ', array_map( array( Statement::class, 'quote_identifier' ), $details['primary_key'] ) );
@@ -260,9 +253,6 @@ final class Key_Queries {
 
 	/**
 	 * An expression for the size of a row in bytes, as the client receives it.
-	 *
-	 * @param array $details Table details.
-	 * @return string
 	 */
 	private static function row_bytes_expression( array $details ): string {
 		$lengths = array();
@@ -279,9 +269,6 @@ final class Key_Queries {
 
 	/**
 	 * Whether a column's text takes more bytes in utf8mb4 than the server stores.
-	 *
-	 * @param array $column The column's details.
-	 * @return bool
 	 */
 	private static function grows_as_utf8mb4( array $column ): bool {
 		return null !== $column['character_set'] && ! in_array( $column['character_set'], array( 'utf8mb4', 'utf8mb3', 'utf8', 'ascii', 'binary' ), true );
@@ -291,26 +278,25 @@ final class Key_Queries {
 	 * Runs prepare() for a template that may have no placeholder.
 	 *
 	 * Identifiers in the template have `%` doubled
-	 * (self::template_identifier()); without values, prepare()
+	 * (Statement::template_identifier()); without values, prepare()
 	 * is not called and the doubling is taken back. Numbers checked by
-	 * key_literal() hold no `%`.
+	 * key_literal() hold no `%`, and the restore's values are hex text.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param \wpdb  $database The connection.
 	 * @param string $template The template.
 	 * @param array  $values   Its values.
 	 * @return string
 	 */
-	private static function prepared( $database, string $template, array $values ): string {
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The template holds only placeholders, quoted identifiers and numbers checked by key_literal().
+	public static function prepared( $database, string $template, array $values ): string {
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The template holds only placeholders, NULL, quoted identifiers and numbers checked by key_literal().
 		return array() === $values ? str_replace( '%%', '%', $template ) : $database->prepare( $template, ...$values );
 	}
 
 	/**
 	 * `a > x OR (a = x AND (b > y ...))` for the key after $last_key.
 	 *
-	 * @param array  $details         Table details.
-	 * @param array  $last_key        Key values by column.
-	 * @param string $results_charset The session's character_set_results.
 	 * @return array The template and its values.
 	 */
 	private static function after_key_template( array $details, array $last_key, string $results_charset ): array {
@@ -319,7 +305,7 @@ final class Key_Queries {
 		$values   = array();
 		for ( $index = count( $columns ) - 1; $index >= 0; --$index ) {
 			$column_name                      = $columns[ $index ];
-			$quoted                           = self::template_identifier( $column_name );
+			$quoted                           = Statement::template_identifier( $column_name );
 			list( $literal, $literal_values ) = self::key_literal( $details['columns'][ $column_name ], $last_key[ $column_name ], $results_charset );
 			if ( '' === $template ) {
 				$template = $quoted . ' > ' . $literal;
@@ -354,7 +340,7 @@ final class Key_Queries {
 				$literals[]                       = $literal;
 				$values                           = array_merge( $values, $literal_values );
 			}
-			return array( self::template_identifier( $columns[0] ) . ' IN (' . implode( ', ', $literals ) . ')', $values );
+			return array( Statement::template_identifier( $columns[0] ) . ' IN (' . implode( ', ', $literals ) . ')', $values );
 		}
 
 		$tuples = array();
@@ -362,7 +348,7 @@ final class Key_Queries {
 			$equalities = array();
 			foreach ( $columns as $column_name ) {
 				list( $literal, $literal_values ) = self::key_literal( $details['columns'][ $column_name ], $key[ $column_name ], $results_charset );
-				$equalities[]                     = self::template_identifier( $column_name ) . ' = ' . $literal;
+				$equalities[]                     = Statement::template_identifier( $column_name ) . ' = ' . $literal;
 				$values                           = array_merge( $values, $literal_values );
 			}
 			$tuples[] = '(' . implode( ' AND ', $equalities ) . ')';
@@ -415,23 +401,11 @@ final class Key_Queries {
 	 *
 	 * @param string $name The name from information_schema or the session.
 	 * @throws RuntimeException When it is not a plain name.
-	 * @return string
 	 */
 	private static function charset_name( string $name ): string {
 		if ( 1 !== preg_match( '/\A[a-z0-9_]{1,64}\z/', $name ) ) {
 			throw new RuntimeException( 'a character set name has an unexpected shape' );
 		}
 		return $name;
-	}
-
-	/**
-	 * Quotes an identifier for a prepare() template: `%` in a name would read as a placeholder, so it is doubled.
-	 *
-	 * @param string $name Unquoted identifier.
-	 * @throws \InvalidArgumentException For a name Statement::quote_identifier() refuses.
-	 * @return string
-	 */
-	private static function template_identifier( string $name ): string {
-		return str_replace( '%', '%%', Statement::quote_identifier( $name ) );
 	}
 }

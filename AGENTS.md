@@ -21,12 +21,12 @@ Files marked "planned" do not exist yet.
 ```
 undo-command.php              Package bootstrap: registers the undo command and the recorder
 src/
-  Command.php                 wp undo enable|disable|list|show|last|revert (prune planned)
-  Journal.php                 Reads and writes entries and rows of the journal, runs the prune's queries, marks an entry undone
+  Undo_Command.php            wp undo enable|disable|list|show|last|revert (prune planned)
+  Journal.php                 Reads and writes entries and rows of the journal, runs the prune's queries, marks an entry undone; checked queries
   Journal_Reader.php          Reads entries and their rows for list, show and revert, in pages bounded by bytes
   Journal_Schema.php          The journal tables' definition: creates, inspects and checks them
   Journal_Structure.php       Compares an existing journal table with its definition, without queries
-  Statement.php               Classification, literal masking, WHERE and SET extraction
+  Statement.php               Classification, literal masking, WHERE and SET extraction; quoting of identifiers
   Recorder.php                Starts recording in after_wp_load, takes each statement of the query filter, settles the previous one
   Statement_Router.php        What a statement that is not a read means: session check, exclusions, rows or reasons
   Statement_Counts.php        The counts of the last statement from mysqli: affected rows, rows matched, errors, insert id
@@ -35,7 +35,7 @@ src/
   Session.php                 The session check of the first write, staleness, when package queries may run
   Package_Queries.php         Runs the package's own queries; the re-entrancy guard
   Sent_Statements.php         Which statement wpdb really sent (later filters, reads of other objects)
-  Entry.php                   The entry's state and its writes: reasons, held rows, warnings
+  Entry.php                   The entry's state and its writes: reasons, held rows, warnings, debug lines
   Entry_Closer.php            The two-step close at shutdown
   Row_Recorder.php            Checks before a row write is recorded, the result check, the closing checks
   Insert_Recorder.php         The key of an insert, the read of an upsert, the row an insert added
@@ -45,13 +45,13 @@ src/
   Key_Queries.php             The SQL of row reads: key pages, reads by key, exact key literals
   Table_Details.php           Keys, columns, triggers and foreign keys of a table, once per command
   Row_Image.php               Encoding of before_data and pk_json, and the after-hash
-  Recording_Limits.php        The size limit and the memory guard
+  Recording_Limits.php        The size limit, the memory guard and the fetch budget
   Command_Line.php            Builds the stored command line and masks secrets
   Sensitive_Arguments.php     Finds the arguments a command's synopsis marks sensitive
   Excluded_Writes.php         Decides which statements and rows are excluded
   Database_State.php          Saves and restores wpdb's state around the package's own queries
   Transaction_State.php       Tracks whether a transaction may be open
-  Output.php                  Sends warnings, the "Recorded as" line and --debug=undo lines to WP-CLI
+  Output.php                  Sends warnings, the "Recorded as" line and --debug=undo lines to WP-CLI; text safe to print
   Conflicts.php               Compares current rows with recorded after-hashes before an undo
   Reused_Keys.php             Finds newer rows that took the primary key, a unique index or a logical key of a deleted row
   Restore_Plan.php            Checks every recorded row and table before an undo writes anything, and counts them
@@ -72,8 +72,9 @@ features/                     Behat scenarios
 
 - PHP 7.4 and newer. WordPress 6.0 and newer. WP-CLI 2.8 and newer.
 - Namespace `Tannich\Undo_Command\`, PSR-4 from `src/`.
-- WordPress Coding Standards, enforced by `composer phpcs`.
-- Every public method has a docblock with `@since`.
+- WP-CLI's coding standard (`WP_CLI_CS`, which is WordPress-Extra with the exceptions a command line tool needs) plus PHPCompatibilityWP, enforced by `composer phpcs`.
+- `@since` on the public methods of `Undo_Command` and on the classes and public methods other code depends on. No property docblock that only restates the name or type (`/** @var Journal */` is enough), and no `@param` lines on private methods that only repeat the signature.
+- A public docblock that would repeat docs/design.md is one line plus `See docs/design.md "<section>"`. Comments keep the why behind non-obvious SQL and MySQL or MariaDB behaviour.
 - Every query with a dynamic value uses `$wpdb->prepare()`. Identifiers go through `Statement::quote_identifier()`.
 - Only the Journal classes (`Journal`, `Journal_Schema`, `Journal_Reader`) touch the journal tables.
 - British English in docs and output text (`behaviour`, `normalised`). No em-dashes or en-dashes anywhere: code, comments, docs, output.

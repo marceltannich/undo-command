@@ -34,32 +34,16 @@ final class Statement_Router {
 	 */
 	private const RECORDED_ROW_BY_ROW = array( Statement::UPDATE, Statement::DELETE, Statement::INSERT, Statement::UPSERT );
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * The journal, for the names of its tables.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
-	/**
-	 * The session tracking.
-	 *
-	 * @var Session
-	 */
+	/** @var Session */
 	private $session;
 
-	/**
-	 * The entry.
-	 *
-	 * @var Entry
-	 */
+	/** @var Entry */
 	private $entry;
 
 	/**
@@ -69,11 +53,7 @@ final class Statement_Router {
 	 */
 	private $transactions;
 
-	/**
-	 * Records the rows of row writes without reasons.
-	 *
-	 * @var Row_Recorder
-	 */
+	/** @var Row_Recorder */
 	private $row_recorder;
 
 	/**
@@ -91,13 +71,6 @@ final class Statement_Router {
 	private $sent;
 
 	/**
-	 * Receives `debug` and a message.
-	 *
-	 * @var callable
-	 */
-	private $output;
-
-	/**
 	 * Creates the router of one command.
 	 *
 	 * @since 1.0.0
@@ -110,9 +83,8 @@ final class Statement_Router {
 	 * @param Row_Recorder      $row_recorder Records the rows of statements without reasons.
 	 * @param Entry_Closer      $closer       The two-step close.
 	 * @param Sent_Statements   $sent         What `$wpdb` really sent.
-	 * @param callable          $output       Receives `debug` and a message.
 	 */
-	public function __construct( $database, Journal $journal, Session $session, Entry $entry, Transaction_State $transactions, Row_Recorder $row_recorder, Entry_Closer $closer, Sent_Statements $sent, callable $output ) {
+	public function __construct( $database, Journal $journal, Session $session, Entry $entry, Transaction_State $transactions, Row_Recorder $row_recorder, Entry_Closer $closer, Sent_Statements $sent ) {
 		$this->database     = $database;
 		$this->journal      = $journal;
 		$this->session      = $session;
@@ -121,7 +93,6 @@ final class Statement_Router {
 		$this->row_recorder = $row_recorder;
 		$this->closer       = $closer;
 		$this->sent         = $sent;
-		$this->output       = $output;
 	}
 
 	/**
@@ -198,7 +169,7 @@ final class Statement_Router {
 			$this->session->notice_connection_change();
 			if ( ! $this->session->is_checked() || $this->session->is_stale() ) {
 				// The session cannot be checked now, so nothing is excluded by text.
-				$this->output( sprintf( '%s: partial (%s), the session check waits for the next statement.', $label, implode( ', ', $waiting_reasons ) ) );
+				$this->entry->debug( sprintf( '%s: partial (%s), the session check waits for the next statement.', $label, implode( ', ', $waiting_reasons ) ) );
 				$this->entry->add_reasons( $waiting_reasons );
 				return;
 			}
@@ -216,7 +187,7 @@ final class Statement_Router {
 		$session_reasons = $this->session->reasons();
 		if ( array() !== $session_reasons ) {
 			// The masking cannot be trusted, so the statement text decides nothing.
-			$this->output( sprintf( '%s: partial (%s), statement text is not read in this session.', $label, implode( ', ', $session_reasons ) ) );
+			$this->entry->debug( sprintf( '%s: partial (%s), statement text is not read in this session.', $label, implode( ', ', $session_reasons ) ) );
 			$this->entry->add_reasons( $session_reasons );
 			return;
 		}
@@ -232,7 +203,7 @@ final class Statement_Router {
 			if ( ! $after_the_fact ) {
 				$this->sent->note_excluded();
 			}
-			$this->output( sprintf( '%s: excluded (%s).', $label, $exclusion ) );
+			$this->entry->debug( sprintf( '%s: excluded (%s).', $label, $exclusion ) );
 			return;
 		}
 
@@ -241,7 +212,7 @@ final class Statement_Router {
 			return;
 		}
 
-		$this->output(
+		$this->entry->debug(
 			sprintf(
 				'%s: partial (%s)%s.',
 				$label,
@@ -268,7 +239,7 @@ final class Statement_Router {
 			return;
 		}
 
-		$this->output( sprintf( '%s: sent through another connection: partial (other_connection).', self::label( $statement ) ) );
+		$this->entry->debug( sprintf( '%s: sent through another connection: partial (other_connection).', self::label( $statement ) ) );
 		$reasons = array( Recorder::REASON_OTHER_CONNECTION );
 		if ( $this->entry->is_closed() ) {
 			$this->entry->add_reasons( array_merge( $reasons, array( Recorder::REASON_RECORDING_ERROR ) ) );
@@ -306,7 +277,7 @@ final class Statement_Router {
 			return;
 		}
 
-		$this->output( sprintf( '%s: ran after the entry was closed: partial (recording_error).', self::label( $statement ) ) );
+		$this->entry->debug( sprintf( '%s: ran after the entry was closed: partial (recording_error).', self::label( $statement ) ) );
 		// No warning: the command's output is complete by now; the entry says it.
 		$this->entry->add_reasons( array_merge( self::after_the_fact_reasons( $statement ), array( Recorder::REASON_RECORDING_ERROR ) ) );
 
@@ -361,17 +332,8 @@ final class Statement_Router {
 	 */
 	private function take_autocommit_news() {
 		if ( $this->session->take_autocommit_found_off() ) {
-			$this->output( 'Autocommit is off in the session: partial (transaction).' );
+			$this->entry->debug( 'Autocommit is off in the session: partial (transaction).' );
 			$this->entry->add_reasons( array( Statement::REASON_TRANSACTION ) );
 		}
-	}
-
-	/**
-	 * Sends a debug line.
-	 *
-	 * @param string $message The text.
-	 */
-	private function output( string $message ) {
-		call_user_func( $this->output, 'debug', $message );
 	}
 }

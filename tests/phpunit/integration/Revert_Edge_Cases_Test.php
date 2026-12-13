@@ -18,7 +18,7 @@ require_once __DIR__ . '/Recording_Test_Case.php';
  * column types whose text a careless restore would change, and concurrent
  * writers.
  */
-final class Revert_Newer_Data_Test extends Recording_Test_Case {
+final class Revert_Edge_Cases_Test extends Recording_Test_Case {
 
 	private $posts_to_delete = array();
 

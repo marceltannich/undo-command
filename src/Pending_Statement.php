@@ -25,11 +25,7 @@ final class Pending_Statement {
 	 */
 	private $pending = false;
 
-	/**
-	 * The statement, until its effect on transactions and the session is applied.
-	 *
-	 * @var Statement|null
-	 */
+	/** @var Statement|null */
 	private $statement = null;
 
 	/**

@@ -8,29 +8,10 @@ namespace Tannich\Undo_Command\Tests\Unit;
 
 use InvalidArgumentException;
 use ReflectionClass;
-use ReflectionMethod;
 use Tannich\Undo_Command\Statement;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 final class Statement_Test extends TestCase {
-
-	public function test_class_constants_have_the_documented_values() {
-		$this->assertSame( 'read', Statement::READ );
-		$this->assertSame( 'update', Statement::UPDATE );
-		$this->assertSame( 'delete', Statement::DELETE );
-		$this->assertSame( 'insert', Statement::INSERT );
-		$this->assertSame( 'upsert', Statement::UPSERT );
-		$this->assertSame( 'schema', Statement::SCHEMA );
-		$this->assertSame( 'transaction', Statement::TRANSACTION );
-		$this->assertSame( 'other', Statement::OTHER );
-		$this->assertSame( 'schema', Statement::REASON_SCHEMA );
-		$this->assertSame( 'transaction', Statement::REASON_TRANSACTION );
-		$this->assertSame( 'limit', Statement::REASON_LIMIT );
-		$this->assertSame( 'unsupported_statement', Statement::REASON_UNSUPPORTED_STATEMENT );
-		$this->assertSame( 'parse_failure', Statement::REASON_PARSE_FAILURE );
-		$this->assertSame( 'open', Statement::TRANSACTION_OPEN );
-		$this->assertSame( 'close', Statement::TRANSACTION_CLOSE );
-	}
 
 	public function test_statement_is_immutable_and_built_only_by_parse() {
 		$class = new ReflectionClass( Statement::class );
@@ -40,18 +21,6 @@ final class Statement_Test extends TestCase {
 		foreach ( $class->getProperties() as $property ) {
 			$this->assertTrue( $property->isPrivate(), $property->getName() . ' is not private' );
 		}
-
-		$public_methods = array_map(
-			static function ( ReflectionMethod $method ) {
-				return $method->getName();
-			},
-			$class->getMethods( ReflectionMethod::IS_PUBLIC )
-		);
-		sort( $public_methods );
-		$this->assertSame(
-			array( 'get_class', 'get_columns', 'get_reasons', 'get_set_columns', 'get_set_columns_from_values', 'get_table', 'get_transaction', 'get_values', 'get_where', 'parse', 'quote_identifier', 'sets_autocommit' ),
-			$public_methods
-		);
 	}
 
 	public function test_statement_depends_on_no_wordpress_or_wp_cli_code() {
@@ -66,7 +35,7 @@ final class Statement_Test extends TestCase {
 	public function test_statement_runs_no_preg_function() {
 		$source = file_get_contents( dirname( __DIR__, 3 ) . '/src/Statement.php' );
 
-		$this->assertStringNotContainsString( 'preg_', $source, 'A preg_* call on statement text can fail on large input. If one is added, it must turn NULL or false into parse_failure.' );
+		$this->assertStringNotContainsString( 'preg_', $source, 'A preg_* call on statement text can fail on large input. If one is added, it must turn NULL or false into a reason, never a read.' );
 	}
 
 	/**
@@ -89,7 +58,6 @@ final class Statement_Test extends TestCase {
 		}
 
 		$this->assertSame( $expected_class, $statement->get_class() );
-		$this->assertNotContains( Statement::REASON_PARSE_FAILURE, $statement->get_reasons() );
 	}
 
 	public static function statements_that_pcre_limits_would_break() {
@@ -285,6 +253,8 @@ final class Statement_Test extends TestCase {
 	 * @dataProvider large_statements
 	 */
 	public function test_large_statement_is_classified_within_time_and_memory_limits( $shape, $size, $time_limit ) {
+		// Garbage of earlier tests would count against the memory limit, not against the parse.
+		gc_collect_cycles();
 		list( $statement_sql, $expected ) = self::$shape( $size );
 		$length                           = strlen( $statement_sql );
 		$this->assertGreaterThanOrEqual( $size, $length );

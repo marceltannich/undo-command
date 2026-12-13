@@ -12,15 +12,7 @@ use RuntimeException;
 /**
  * Reads the session values an undo depends on, refuses sessions it cannot restore in, and sets and sets back what the restore changes.
  *
- * See docs/design.md "Order of checks", "Conflicts" and "Restore". Refused
- * are the recorder's SQL modes and character sets, results in another
- * character set than utf8mb4, no database, the SQL mode
- * EMPTY_STRING_IS_NULL (MariaDB), which would write every empty string
- * back as NULL, and an isolation level other than REPEATABLE-READ and
- * SERIALIZABLE, because only these lock a missing key against inserts until
- * the COMMIT. For the restore, the time zone is set to UTC when a table has
- * a TIMESTAMP column, and NO_AUTO_VALUE_ON_ZERO is added to the SQL mode;
- * both are set back afterwards.
+ * See docs/design.md "Order of checks", "Conflicts" and "Restore".
  *
  * @since 1.0.0
  */
@@ -41,18 +33,10 @@ final class Restore_Session {
 	 */
 	private const ZERO_AUTO_VALUE_MODE = 'NO_AUTO_VALUE_ON_ZERO';
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
 	/**
@@ -117,7 +101,6 @@ final class Restore_Session {
 					'ARRAY_A'
 				);
 				if ( ! is_array( $row ) ) {
-					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 					throw new RuntimeException( sprintf( 'The session could not be read (MySQL error %d)', Database_State::last_error_number( $this->database ) ) );
 				}
 				return $row;
@@ -227,7 +210,6 @@ final class Restore_Session {
 			return;
 		}
 		if ( ! $this->set_variable( 'sql_mode', '' === $sql_mode ? self::ZERO_AUTO_VALUE_MODE : $sql_mode . ',' . self::ZERO_AUTO_VALUE_MODE ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 			throw new RuntimeException( sprintf( 'The SQL mode could not be set for the restore (MySQL error %d)', Database_State::last_error_number( $this->database ) ) );
 		}
 		$this->saved_sql_mode = $sql_mode;
@@ -254,7 +236,6 @@ final class Restore_Session {
 	 *
 	 * @param string $sql_mode The SQL mode.
 	 * @param string $mode     The mode to look for, in upper case.
-	 * @return bool
 	 */
 	private static function has_mode( string $sql_mode, string $mode ): bool {
 		return in_array( $mode, array_map( 'trim', explode( ',', strtoupper( $sql_mode ) ) ), true );

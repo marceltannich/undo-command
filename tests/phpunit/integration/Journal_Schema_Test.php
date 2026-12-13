@@ -2,6 +2,8 @@
 
 namespace Tannich\Undo_Command\Tests\Integration;
 
+require_once __DIR__ . '/Missing_Journal_Tables.php';
+
 use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Statement;
@@ -15,6 +17,8 @@ use WP_UnitTestCase;
  * removes everything the test created.
  */
 final class Journal_Schema_Test extends WP_UnitTestCase {
+
+	use Missing_Journal_Tables;
 
 	/**
 	 * The definition in docs/design.md "The journal", per table: column name,
@@ -172,11 +176,13 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 		$rows_table = $journal->rows_table();
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- Fixed test table name.
 		$wpdb->query( 'DROP TABLE ' . Statement::quote_identifier( $rows_table ) );
-		$this->assertSame( array( $rows_table ), $journal->missing_tables() );
+		$this->assertSame( array( $rows_table ), $this->missing_journal_tables( $journal ) );
+		$this->assertSame( array( $rows_table ), $journal->missing_tables_for( $journal->lower_case_table_names() ) );
 
 		$this->assertSame( array( $rows_table ), $journal->install() );
 
-		$this->assertSame( array(), $journal->missing_tables() );
+		$this->assertSame( array(), $this->missing_journal_tables( $journal ) );
+		$this->assertSame( '', $journal->missing_table_error( $journal->lower_case_table_names() ) );
 		$this->assertSame( self::EXPECTED_COLUMNS['undo_rows'], $this->columns_of( $rows_table ) );
 	}
 
@@ -185,7 +191,12 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 
 		$journal = new Journal_Schema( $wpdb );
 
-		$this->assertSame( array( $journal->entries_table(), $journal->rows_table() ), $journal->missing_tables() );
+		$this->assertSame( array( $journal->entries_table(), $journal->rows_table() ), $this->missing_journal_tables( $journal ) );
+		$this->assertSame( array( $journal->entries_table(), $journal->rows_table() ), $journal->missing_tables_for( $journal->lower_case_table_names() ) );
+		$this->assertSame(
+			sprintf( "The journal table %s is missing. Run 'wp undo enable' to create it", $journal->entries_table() ),
+			$journal->missing_table_error( $journal->lower_case_table_names() )
+		);
 	}
 
 	public function test_install_reports_the_database_error_when_a_table_cannot_be_created() {
@@ -203,7 +214,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 		$wpdb->suppress_errors( $suppress );
 		remove_filter( 'query', $break_rows_table );
 
-		$this->assertSame( array( $journal->rows_table() ), $journal->missing_tables() );
+		$this->assertSame( array( $journal->rows_table() ), $this->missing_journal_tables( $journal ) );
 		$this->assertStringContainsString( 'no_such_type', $journal->install_error() );
 	}
 
@@ -218,7 +229,7 @@ final class Journal_Schema_Test extends WP_UnitTestCase {
 		try {
 			$created_tables = $journal->install();
 			$install_error  = $journal->install_error();
-			$missing_tables = $journal->missing_tables();
+			$missing_tables = $this->missing_journal_tables( $journal );
 			$rows_columns   = $this->columns_of( 'wptests-undo_rows' );
 		} finally {
 			foreach ( array( 'wptests-undo_entries', 'wptests-undo_rows' ) as $table_name ) {

@@ -7,6 +7,7 @@ use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Recording_Limits;
 use Tannich\Undo_Command\Row_Recorder;
+use Tannich\Undo_Command\Statement_Counts;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 require_once __DIR__ . '/stubs/fake-database.php';
@@ -306,6 +307,6 @@ final class Row_Read_Limits_Test extends TestCase {
 	 * @dataProvider data_update_info_texts
 	 */
 	public function test_rows_matched_is_the_first_number_of_the_info_text_in_any_language( $info, $matched ) {
-		$this->assertSame( $matched, Row_Recorder::rows_matched( $info ) );
+		$this->assertSame( $matched, Statement_Counts::rows_matched( $info ) );
 	}
 }

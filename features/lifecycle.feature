@@ -209,7 +209,7 @@ Feature: Every recorded command gets one entry that is closed however the comman
   # The other shutdown order: a shutdown function registered while the
   # command runs comes before the closer's second turn and is recorded
   # normally. One registered during shutdown comes after it; see
-  # recorder-adversarial.feature.
+  # recorder-edge-cases.feature.
   Scenario: A write in a shutdown function registered while the command runs is recorded before the entry closes
     Given a WP install
     And a register-shutdown.php file:

@@ -2,105 +2,42 @@
 
 namespace Tannich\Undo_Command\Tests\Integration;
 
-use Tannich\Undo_Command\Command;
+require_once __DIR__ . '/Recording_Test_Case.php';
+
+use Tannich\Undo_Command\Undo_Command;
 use Tannich\Undo_Command\Command_Line;
 use Tannich\Undo_Command\Journal;
 use Tannich\Undo_Command\Journal_Schema;
 use Tannich\Undo_Command\Recorder;
 use Tannich\Undo_Command\Statement;
-use WP_UnitTestCase;
 
 /**
- * Attacks on the recorder against the real wpdb: journal writes that end up
- * inside a transaction the recorder does not know about, entries that are
- * never written, and package queries that change what the command sees.
- *
- * As in Recorder_Test, set_up() commits the WordPress test case's
- * transaction and turns autocommit on, so that a second connection shows
- * what is really committed.
+ * The recorder's journal writes against the real wpdb: writes that could end
+ * up inside a transaction the recorder does not know about, entries that are
+ * never written, and package queries that could change what the command sees.
  */
-final class Recorder_Adversarial_Test extends WP_UnitTestCase {
+final class Recorder_Journal_Writes_Test extends Recording_Test_Case {
 
 	const TEST_OPTION = 'undo_recorder_test_value';
-
-	private $output = array();
-
-	private $recorders = array();
-
-	private $session_before;
-
-	private $added_filters = array();
 
 	public function set_up() {
 		parent::set_up();
 		global $wpdb;
 
-		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
-		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
-		$wpdb->query( 'COMMIT' );
-		$wpdb->query( 'SET autocommit = 1' );
-
-		$this->session_before = $wpdb->get_row( 'SELECT @@SESSION.sql_mode AS sql_mode', ARRAY_A );
-		( new Journal_Schema( $wpdb ) )->install();
 		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", self::TEST_OPTION, 'before' ) );
-		$this->output = array();
 	}
 
 	public function tear_down() {
 		global $wpdb;
 
-		foreach ( $this->added_filters as $filter ) {
-			remove_filter( 'query', $filter, PHP_INT_MAX );
-		}
-		$this->added_filters = array();
+		// Closed first, so that the clean-up below is not recorded.
 		foreach ( $this->recorders as $recorder ) {
-			$recorder->close();
-			remove_filter( 'query', array( $recorder, 'filter_query' ), PHP_INT_MAX );
-		}
-		$this->recorders = array();
-
-		$wpdb->query( 'ROLLBACK' );
-		$wpdb->query( 'SET autocommit = 1' );
-		$wpdb->query( $wpdb->prepare( 'SET SESSION sql_mode = %s', $this->session_before['sql_mode'] ) );
-		$wpdb->set_charset( $wpdb->dbh );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN (%s, %s, %s)", self::TEST_OPTION, Command::ENABLED_OPTION, '_transient_undo_recorder_test' ) );
-		wp_cache_delete( Command::ENABLED_OPTION, 'options' );
-		wp_cache_delete( 'notoptions', 'options' );
-		wp_cache_delete( 'alloptions', 'options' );
-
-		$journal = new Journal( $wpdb );
-		foreach ( array( $journal->entries_table(), $journal->rows_table() ) as $table_name ) {
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Identifier quoted by the helper.
-			$wpdb->query( 'DROP TABLE IF EXISTS ' . Statement::quote_identifier( $table_name ) );
+			$this->stop_recorder( $recorder );
 		}
 		parent::tear_down();
-	}
 
-	private function started_recorder( $command_line = 'eval ***' ) {
-		global $wpdb;
-
-		$recorder = new Recorder(
-			$wpdb,
-			new Journal( $wpdb ),
-			function ( $kind, $message ) {
-				$this->output[] = array( $kind, $message );
-			}
-		);
-		$recorder->begin( $command_line );
-		$recorder->attach();
-		$this->recorders[] = $recorder;
-
-		return $recorder;
-	}
-
-	private function output_of_kind( $kind ) {
-		$messages = array();
-		foreach ( $this->output as $line ) {
-			if ( $kind === $line[0] ) {
-				$messages[] = $line[1];
-			}
-		}
-		return $messages;
+		// After the base class turned autocommit back on, so that the delete is not rolled back.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN (%s, %s, %s)", self::TEST_OPTION, Undo_Command::ENABLED_OPTION, '_transient_undo_recorder_test' ) );
 	}
 
 	private function update_test_option( $value ) {
@@ -113,26 +50,6 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 		global $wpdb;
 
 		return Statement::quote_identifier( ( new Journal( $wpdb ) )->entries_table() );
-	}
-
-	/**
-	 * A second connection, which sees only what is committed.
-	 */
-	private function second_connection() {
-		$host   = DB_HOST;
-		$port   = null;
-		$socket = null;
-		if ( preg_match( '/^(.*):(\d+)$/', $host, $matches ) ) {
-			$host = $matches[1];
-			$port = (int) $matches[2];
-		} elseif ( preg_match( '/^(.*):(\/.+)$/', $host, $matches ) ) {
-			$host   = $matches[1];
-			$socket = $matches[2];
-		}
-		// phpcs:ignore WordPress.DB.RestrictedClasses.mysql__mysqli -- Needs a connection that is not wpdb's.
-		$connection = new \mysqli( $host, DB_USER, DB_PASSWORD, DB_NAME, $port, $socket );
-		$this->assertSame( 0, $connection->connect_errno, (string) $connection->connect_error );
-		return $connection;
 	}
 
 	/**
@@ -306,7 +223,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 	 * written, although the command's own write succeeded.
 	 */
 	public function test_a_command_line_with_invalid_utf8_still_gives_an_entry() {
-		$recorder = $this->started_recorder( Command_Line::mask( array( 'option', 'update', self::TEST_OPTION, "caf\xE9" ), array() ) );
+		$recorder = $this->started_recorder( null, Command_Line::mask( array( 'option', 'update', self::TEST_OPTION, "caf\xE9" ), array() ) );
 
 		$this->update_test_option( 'cafe' );
 		$recorder->close();
@@ -318,7 +235,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 
 	public function test_a_command_line_longer_than_the_text_column_still_gives_an_entry_without_the_masked_secret() {
 		$long_value = str_repeat( 'a', 70000 );
-		$recorder   = $this->started_recorder( Command_Line::mask( array( 'option', 'update', self::TEST_OPTION, $long_value ), array( 'api_key' => 'test-secret-value' ) ) );
+		$recorder   = $this->started_recorder( null, Command_Line::mask( array( 'option', 'update', self::TEST_OPTION, $long_value ), array( 'api_key' => 'test-secret-value' ) ) );
 
 		$this->update_test_option( 'long' );
 		$recorder->close();
@@ -329,7 +246,7 @@ final class Recorder_Adversarial_Test extends WP_UnitTestCase {
 	}
 
 	public function test_a_multibyte_command_line_is_stored_as_typed() {
-		$recorder = $this->started_recorder( Command_Line::mask( array( 'option', 'update', self::TEST_OPTION, 'Zürich 😀' ), array() ) );
+		$recorder = $this->started_recorder( null, Command_Line::mask( array( 'option', 'update', self::TEST_OPTION, 'Zürich 😀' ), array() ) );
 
 		$this->update_test_option( 'x' );
 		$recorder->close();

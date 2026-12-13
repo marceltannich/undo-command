@@ -154,9 +154,6 @@ final class Transaction_State {
 
 	/**
 	 * The upper-cased first word of a statement, or '' when it starts with anything but a letter.
-	 *
-	 * @param string $query The statement.
-	 * @return string
 	 */
 	private static function first_keyword( string $query ): string {
 		$trimmed = ltrim( $query );

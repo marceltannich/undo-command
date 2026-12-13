@@ -4,6 +4,7 @@ namespace Tannich\Undo_Command\Tests\Unit;
 
 use RuntimeException;
 use Tannich\Undo_Command\Journal;
+use Tannich\Undo_Command\Output;
 use Tannich\Undo_Command\Package_Queries;
 use Tannich\Undo_Command\Session;
 use Tannich\Undo_Command\Transaction_State;
@@ -36,9 +37,11 @@ final class Session_Test extends TestCase {
 			$journal,
 			$this->transactions,
 			new Package_Queries( $this->database, $journal ),
-			function ( $kind, $message ) {
-				$this->debug_lines[] = array( $kind, $message );
-			}
+			new Output(
+				function ( $kind, $message ) {
+					$this->debug_lines[] = array( $kind, $message );
+				}
+			)
 		);
 	}
 
@@ -185,23 +188,6 @@ final class Session_Test extends TestCase {
 		$this->assertTrue( $this->session->package_queries_allowed(), 'Once a SELECT ran, the count is read or replaced.' );
 		$this->session->end_statement();
 		$this->assertTrue( $this->session->package_queries_allowed(), 'The closer is never held back.' );
-	}
-
-	public function data_time_zones() {
-		return array(
-			'offset'          => array( '+02:00', 'CEST', true ),
-			'utc'             => array( 'UTC', 'CEST', true ),
-			'system in utc'   => array( 'SYSTEM', 'UTC', true ),
-			'named zone'      => array( 'Europe/Berlin', 'UTC', false ),
-			'system with dst' => array( 'SYSTEM', 'CET', false ),
-		);
-	}
-
-	/**
-	 * @dataProvider data_time_zones
-	 */
-	public function test_only_a_time_zone_with_one_fixed_offset_prints_timestamps_as_exact_instants( $time_zone, $system_time_zone, $fixed ) {
-		$this->assertSame( $fixed, Session::is_fixed_time_zone( $time_zone, $system_time_zone ) );
 	}
 
 	public function test_a_session_read_without_the_time_zone_does_not_count_as_utc() {

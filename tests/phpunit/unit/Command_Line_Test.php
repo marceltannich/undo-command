@@ -203,15 +203,15 @@ final class Command_Line_Test extends TestCase {
 
 	public function test_a_secret_flag_without_a_value_masks_the_value_typed_after_it() {
 		$this->assertSame(
-			'user update 1 *** --display_name=QA --user_pass',
+			'user update 1 *** --display_name=Editor --user_pass',
 			Command_Line::mask(
 				array( 'user', 'update', '1', 's3cret' ),
 				array(
-					'display_name' => 'QA',
+					'display_name' => 'Editor',
 					'user_pass'    => true,
 				),
 				array(),
-				array( '--path=/srv/www', 'user', 'update', '1', '--display_name=QA', '--user_pass', 's3cret' )
+				array( '--path=/srv/www', 'user', 'update', '1', '--display_name=Editor', '--user_pass', 's3cret' )
 			)
 		);
 	}
@@ -317,8 +317,205 @@ final class Command_Line_Test extends TestCase {
 	public function test_a_quoted_secret_with_an_escaped_quote_is_masked_to_its_real_closing_quote() {
 		$this->assertSame(
 			"x 'password=*** next'",
-			Command_Line::mask( array( 'x', 'password="ab\\"cd-QA" next' ), array() )
+			Command_Line::mask( array( 'x', 'password="ab\\"cd-Z9" next' ), array() )
 		);
-		$this->assertStringNotContainsString( 'cd-QA', Command_Line::mask( array( 'x', "password='ab\\'cd-QA'" ), array() ) );
+		$this->assertStringNotContainsString( 'cd-Z9', Command_Line::mask( array( 'x', "password='ab\\'cd-Z9'" ), array() ) );
+	}
+
+	// Secrets in shapes people type. Passwords are typed into WP-CLI as they
+	// are, not percent-encoded, and parse_url() takes the last `@` before the
+	// path as the end of the user information. Masking too much is the
+	// stated safe side.
+
+	public function data_url_passwords_with_reserved_characters() {
+		return array(
+			'at sign in the password'       => array( 'mysql://wp:p@ssw0rd-Z9@db.example.com/wp', 'ssw0rd-Z9' ),
+			'two at signs in the password'  => array( 'https://admin:a@b@c-Z9@example.com/', 'c-Z9' ),
+			'slash in the password'         => array( 'https://admin:pa/ss-Z9@example.com/', 'ss-Z9' ),
+			'hash in the password'          => array( 'https://admin:pa#ss-Z9@example.com/', 'ss-Z9' ),
+			'question mark in the password' => array( 'https://admin:pa?ss-Z9@example.com/', 'ss-Z9' ),
+			'space in the password'         => array( 'https://admin:pa ss-Z9@example.com/', 'ss-Z9' ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_url_passwords_with_reserved_characters
+	 */
+	public function test_no_part_of_a_url_password_with_reserved_characters_is_stored_in_a_positional_argument( $url, $secret_part ) {
+		$stored = Command_Line::mask( array( 'search-replace', $url, 'https://example.com' ), array() );
+
+		$this->assertStringNotContainsString( $secret_part, $stored );
+	}
+
+	/**
+	 * @dataProvider data_url_passwords_with_reserved_characters
+	 */
+	public function test_no_part_of_a_url_password_with_reserved_characters_is_stored_in_an_associative_value( $url, $secret_part ) {
+		$stored = Command_Line::mask( array( 'option', 'update', 'mirror' ), array( 'source' => $url ) );
+
+		$this->assertStringNotContainsString( $secret_part, $stored );
+	}
+
+	public function test_no_part_of_a_url_password_with_a_slash_is_stored_when_a_path_follows_the_host() {
+		$stored = Command_Line::mask( array( 'plugin', 'install', 'https://admin:Left9/Right9@example.com/files/backup.zip' ), array() );
+
+		$this->assertStringNotContainsString( 'Left9', $stored );
+		$this->assertStringNotContainsString( 'Right9', $stored );
+	}
+
+	public function test_a_secret_flag_written_without_an_equals_sign_does_not_store_the_value_that_follows() {
+		// `wp user update 1 --user_pass s3cret-Z9` is a common typo: WP-CLI
+		// parses --user_pass as a flag and the secret as a positional argument.
+		$stored = Command_Line::mask( array( 'user', 'update', '1', 's3cret-Z9' ), array( 'user_pass' => true ) );
+
+		$this->assertStringNotContainsString( 's3cret-Z9', $stored );
+	}
+
+	public function test_a_url_password_in_upper_case_scheme_is_masked() {
+		$stored = Command_Line::mask( array( 'search-replace', 'HTTPS://admin:Upper-Z9@example.com', 'x' ), array() );
+
+		$this->assertStringNotContainsString( 'Upper-Z9', $stored );
+	}
+
+	public function test_a_url_password_inside_a_longer_text_is_masked() {
+		$stored = Command_Line::mask( array( 'option', 'update', 'mirror', 'see ftp://user:Inline-Z9@files.example.com/x and more' ), array() );
+
+		$this->assertStringNotContainsString( 'Inline-Z9', $stored );
+	}
+
+	public function test_several_url_passwords_in_one_argument_are_all_masked() {
+		$stored = Command_Line::mask( array( 'option', 'update', 'mirrors', 'https://a:First-Z9@one.example.com https://b:Second-Z9@two.example.com' ), array() );
+
+		$this->assertStringNotContainsString( 'First-Z9', $stored );
+		$this->assertStringNotContainsString( 'Second-Z9', $stored );
+	}
+
+	public function test_secret_words_are_found_in_any_case_and_inside_longer_names() {
+		$stored = Command_Line::mask( array( 'config', 'set', 'Stripe_Live_SECRET_Key', 'sk-Z9' ), array( 'Api-TOKEN-x' => 'tok-Z9' ) );
+
+		$this->assertStringNotContainsString( 'sk-Z9', $stored );
+		$this->assertStringNotContainsString( 'tok-Z9', $stored );
+	}
+
+	public function test_a_secret_named_associative_argument_with_an_array_of_values_masks_each() {
+		$stored = Command_Line::mask( array( 'x' ), array( 'api_key' => array( 'one-Z9', 'two-Z9' ) ) );
+
+		$this->assertStringNotContainsString( 'one-Z9', $stored );
+		$this->assertStringNotContainsString( 'two-Z9', $stored );
+	}
+
+	public function test_eval_with_a_second_positional_argument_masks_everything_after_eval() {
+		$stored = Command_Line::mask( array( 'eval', 'echo 1;', 'extra-Z9' ), array() );
+
+		$this->assertSame( 'eval ***', $stored );
+	}
+
+	public function test_a_secret_flag_followed_by_a_value_that_starts_with_a_dash_does_not_store_the_value() {
+		// WP-CLI reads only `--` as the start of an associative argument, so
+		// `-Xy7` after `--user_pass` is a positional argument. Generated
+		// passwords often start with a dash.
+		$stored = Command_Line::mask(
+			array( 'user', 'update', '1', '-Xy7-Z9' ),
+			array( 'user_pass' => true ),
+			array(),
+			array( 'user', 'update', '1', '--user_pass', '-Xy7-Z9' )
+		);
+
+		$this->assertStringNotContainsString( 'Xy7-Z9', $stored );
+	}
+
+	public function test_a_secret_argument_with_an_empty_value_followed_by_the_value_does_not_store_the_value() {
+		// `--user_pass= s3cret` (a space after the equals sign) gives an empty
+		// value and the secret as a positional argument.
+		$stored = Command_Line::mask(
+			array( 'user', 'update', '1', 'EmptyThen-Z9' ),
+			array( 'user_pass' => '' ),
+			array(),
+			array( 'user', 'update', '1', '--user_pass=', 'EmptyThen-Z9' )
+		);
+
+		$this->assertStringNotContainsString( 'EmptyThen-Z9', $stored );
+	}
+
+	public function test_a_named_secret_with_a_quoted_value_that_contains_spaces_is_masked_whole() {
+		$stored = Command_Line::mask( array( 'option', 'update', 'mailer', 'password="correct horse-Z9 battery"' ), array() );
+
+		$this->assertStringNotContainsString( 'horse-Z9', $stored );
+	}
+
+	public function test_a_url_password_that_contains_a_scheme_like_part_is_masked_whole() {
+		$stored = Command_Line::mask( array( 'search-replace', 'https://admin:Part1-Z9://Part2-Z9@example.com', 'x' ), array() );
+
+		$this->assertStringNotContainsString( 'Part1-Z9', $stored );
+		$this->assertStringNotContainsString( 'Part2-Z9', $stored );
+	}
+
+	public function test_a_protocol_relative_url_with_a_password_is_masked() {
+		$stored = Command_Line::mask( array( 'search-replace', '//admin:Relative-Z9@old.example.com', '//new.example.com' ), array() );
+
+		$this->assertStringNotContainsString( 'Relative-Z9', $stored );
+	}
+
+	/**
+	 * The positional rule masks everything after an argument with a secret
+	 * word. The command words are kept readable, but a secret word in a
+	 * command's own name (a plugin's `license activate <key>`) still masks
+	 * the key that follows.
+	 */
+	public function test_a_command_named_with_a_secret_word_still_masks_the_argument_that_follows() {
+		$stored = Command_Line::mask( array( 'test-license', 'activate', 'LIC-TEST-123' ), array(), array( 'command_words' => 2 ) );
+
+		$this->assertStringNotContainsString( 'LIC-TEST-123', $stored );
+	}
+
+	public function data_named_secrets_with_separator_characters() {
+		return array(
+			'semicolon in the value' => array( 'password=ab;cd-Z9', 'cd-Z9' ),
+			'ampersand in the value' => array( 'token=p&ss-Z9', 'ss-Z9' ),
+		);
+	}
+
+	/**
+	 * Passwords contain `;` and `&`. Outside a query string, the end of the
+	 * value is not known; masking too much is the stated safe side.
+	 *
+	 * @dataProvider data_named_secrets_with_separator_characters
+	 */
+	public function test_a_named_secret_whose_value_contains_a_separator_is_masked_whole( $argument, $secret_part ) {
+		$stored = Command_Line::mask( array( 'option', 'update', 'smtp', $argument ), array() );
+
+		$this->assertStringNotContainsString( $secret_part, $stored );
+	}
+
+	public function test_url_password_without_a_user_name_is_masked() {
+		$this->assertSame(
+			'cache set-url redis://:***@cache.example.com:6379',
+			Command_Line::mask( array( 'cache', 'set-url', 'redis://:hunter2@cache.example.com:6379' ), array() )
+		);
+	}
+
+	public function test_licence_key_in_the_query_string_of_a_plugin_url_is_masked() {
+		// The argument that contains the secret word is itself the secret here.
+		$masked = Command_Line::mask(
+			array( 'plugin', 'install', 'https://example.com/download/pro.zip?license_key=ABCD-1234-SECRET' ),
+			array( 'activate' => true )
+		);
+
+		$this->assertStringNotContainsString( 'ABCD-1234-SECRET', $masked );
+	}
+
+	public function test_a_secret_typed_after_command_words_that_contain_a_secret_word_is_masked() {
+		// A third-party command such as `example-pro license activate <key>` rarely marks its synopsis `sensitive`.
+		$masked = Command_Line::mask(
+			array( 'example-pro', 'license', 'activate', 'ABCD-1234-SECRET' ),
+			array(),
+			array(
+				'assoc'           => array(),
+				'positional_from' => null,
+				'command_words'   => 3,
+			)
+		);
+
+		$this->assertStringNotContainsString( 'ABCD-1234-SECRET', $masked );
 	}
 }

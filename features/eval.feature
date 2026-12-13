@@ -73,7 +73,7 @@ Feature: Scripts run with wp eval and wp eval-file are recorded
       """
 
     When I try `wp undo enable`
-    And I run `wp undo-test-code Example --code=4242-qa --note=visible`
+    And I run `wp undo-test-code Example --code=4242-zz --note=visible`
     Then STDOUT should contain:
       """
       Success: Stored.

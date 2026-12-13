@@ -22,7 +22,7 @@ When you get reviewer findings to fix: fix the real ones, and for each one you d
 
 ## Code standards that are easy to forget
 
-- Every public method: docblock with `@since`.
+- `@since` as AGENTS.md "Conventions" says: on public methods of `Undo_Command` and on the classes and public methods other code depends on.
 - Every query with a dynamic value: `$wpdb->prepare()`. Identifiers only through the identifier helper.
 - No silent catch blocks. A recording problem becomes a warning and a partial entry, never a hidden failure and never a stopped command.
 - Names say what things are: `$before_image`, not `$data`.

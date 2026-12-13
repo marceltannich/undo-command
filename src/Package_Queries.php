@@ -22,11 +22,7 @@ use RuntimeException;
  */
 final class Package_Queries {
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
 	/**
@@ -179,7 +175,6 @@ final class Package_Queries {
 				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- A fixed statement without values.
 				if ( false === $this->database->query( $this->text( $statement . Journal::QUERY_MARKER ) ) ) {
 					$database_error = rtrim( trim( (string) $this->database->last_error ), '.' );
-					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 					throw new RuntimeException( sprintf( '%s failed: %s', $statement, '' === $database_error ? 'the database gave no reason' : $database_error ) );
 				}
 			}
@@ -274,8 +269,6 @@ final class Package_Queries {
 
 	/**
 	 * How many entries wpdb's global error log holds, or null when there is none.
-	 *
-	 * @return int|null
 	 */
 	private static function logged_error_count() {
 		return isset( $GLOBALS['EZSQL_ERROR'] ) && is_array( $GLOBALS['EZSQL_ERROR'] ) ? count( $GLOBALS['EZSQL_ERROR'] ) : null;

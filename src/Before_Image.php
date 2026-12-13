@@ -13,18 +13,7 @@ use RuntimeException;
  * Reads, keeps and writes the rows of the command: the before-images of
  * single-table updates, deletes and upserts, and the rows inserts add.
  *
- * See docs/design.md "Before-images". A read has two steps, so that memory
- * stays bounded also for wide rows: key pages of 500 rows in primary key
- * order, each with the row's size estimated on the server, then the whole
- * rows by key in groups of at most 8 MB and 50,000 values. The statement's
- * own `WHERE` is appended to the key page after prepare(), in parentheses.
- * Every column is named, FLOAT and DOUBLE columns are read as exact doubles.
- * The memory guard runs before each fetch, before each row is encoded and
- * before each journal write, against what that step is predicted to need.
- * The first image of a row wins; an inserted row is kept with operation `I`
- * and no before-image. Rows wait in memory, compressed,
- * until the journal may be written, and go to the journal in batches of at
- * most 500 rows or 4 MB, and never more than `max_allowed_packet` allows.
+ * See docs/design.md "Before-images".
  *
  * @since 1.0.0
  */
@@ -36,35 +25,6 @@ final class Before_Image {
 	 * @since 1.0.0
 	 */
 	const READ_BATCH_ROWS = 500;
-
-	/**
-	 * Estimated bytes of the rows fetched at once. A single row above it is not read: `size_limit`.
-	 *
-	 * @since 1.0.0
-	 */
-	const FETCH_BUDGET_BYTES = 8388608;
-
-	/**
-	 * Values fetched at once, so that a table with many columns is fetched in smaller groups.
-	 *
-	 * @since 1.0.0
-	 */
-	const FETCH_BUDGET_VALUES = 50000;
-
-	/**
-	 * Copies of a fetched value's bytes while it is read: the client's result buffer and the PHP string.
-	 *
-	 * @since 1.0.0
-	 */
-	const FETCH_COPIES = 2;
-
-	/**
-	 * Bytes PHP needs for each value it receives besides the value itself:
-	 * wpdb keeps every row as an object and returns it as an array.
-	 *
-	 * @since 1.0.0
-	 */
-	const VALUE_OVERHEAD_BYTES = 160;
 
 	/**
 	 * Copies of a journal write's tuple bytes while it is sent: the hex values,
@@ -103,25 +63,13 @@ final class Before_Image {
 	private const DEFAULT_MAX_ALLOWED_PACKET = 16777216;
 
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * The journal.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
 	/**
@@ -341,10 +289,10 @@ final class Before_Image {
 				}
 
 				$row_bytes = (int) $key_row[ $size_alias ];
-				if ( $row_bytes > self::FETCH_BUDGET_BYTES ) {
+				if ( $row_bytes > Recording_Limits::FETCH_BUDGET_BYTES ) {
 					return $this->stopped( $result, 'row', $after_batch );
 				}
-				if ( self::group_is_full( $group, $group_bytes, $row_bytes, $details ) ) {
+				if ( Recording_Limits::group_is_full( $group, $group_bytes, $row_bytes, $details ) ) {
 					$stopped = $this->fetch_and_keep( $quoted_table, $details, $group, $group_bytes, $operation, $result );
 					if ( '' !== $stopped ) {
 						return $this->stopped( $result, $stopped, $after_batch );
@@ -676,7 +624,7 @@ final class Before_Image {
 	 * @return string '' or the limit that stopped recording.
 	 */
 	private function fetch_and_keep( string $quoted_table, array $details, array $group, int $group_bytes, string $operation, array &$result ): string {
-		if ( $this->limits->memory_would_be_close( self::fetch_memory( $details, count( $group ), $group_bytes ) ) ) {
+		if ( $this->limits->memory_would_be_close( Recording_Limits::fetch_memory( $details, count( $group ), $group_bytes ) ) ) {
 			return 'memory';
 		}
 		$fetched = array();
@@ -689,7 +637,7 @@ final class Before_Image {
 				$result['reasons'][] = Recorder::REASON_ROWS_MISMATCH;
 				continue;
 			}
-			if ( self::fetched_bytes( $fetched[ $pk_json ] ) > self::FETCH_BUDGET_BYTES ) {
+			if ( self::fetched_bytes( $fetched[ $pk_json ] ) > Recording_Limits::FETCH_BUDGET_BYTES ) {
 				// The row grew past the budget since its size was read: never encoded.
 				return 'row';
 			}
@@ -723,7 +671,6 @@ final class Before_Image {
 	 * @param int $row_count   Rows.
 	 * @param int $bytes       Their before_data bytes.
 	 * @param int $tuple_bytes Their bytes as tuples of a journal INSERT.
-	 * @return bool
 	 */
 	private function fills_a_batch( int $row_count, int $bytes, int $tuple_bytes ): bool {
 		return $row_count >= self::JOURNAL_BATCH_ROWS || $bytes >= self::JOURNAL_BATCH_BYTES || $tuple_bytes >= $this->packet_room;
@@ -735,7 +682,6 @@ final class Before_Image {
 	 * @param array    $result      The result of read().
 	 * @param string   $limit       `size`, `memory`, `row` or `packet`.
 	 * @param callable $after_batch Writes the rows read so far.
-	 * @return array
 	 */
 	private function stopped( array $result, string $limit, callable $after_batch ): array {
 		$after_batch();
@@ -779,36 +725,6 @@ final class Before_Image {
 		++$result['recorded'];
 
 		return $this->limits->memory_is_close() ? 'memory' : '';
-	}
-
-	/**
-	 * Whether a group of rows to fetch is full before this row: 8 MB of estimated size or 50,000 values.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param array[] $group       The rows in the group.
-	 * @param int     $group_bytes Their estimated size.
-	 * @param int     $row_bytes   The estimated size of the next row.
-	 * @param array   $details     Table details.
-	 * @return bool
-	 */
-	public static function group_is_full( array $group, int $group_bytes, int $row_bytes, array $details ): bool {
-		return array() !== $group
-			&& ( $group_bytes + $row_bytes > self::FETCH_BUDGET_BYTES || ( count( $group ) + 1 ) * count( $details['columns'] ) > self::FETCH_BUDGET_VALUES );
-	}
-
-	/**
-	 * The memory a fetch of rows is predicted to need: the copies of their bytes and the cost of every value.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param array $details   Table details.
-	 * @param int   $row_count Rows in the fetch.
-	 * @param int   $bytes     Their estimated size.
-	 * @return int
-	 */
-	public static function fetch_memory( array $details, int $row_count, int $bytes ): int {
-		return self::FETCH_COPIES * $bytes + self::VALUE_OVERHEAD_BYTES * $row_count * count( $details['columns'] );
 	}
 
 	/**

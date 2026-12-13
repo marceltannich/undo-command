@@ -19,18 +19,10 @@ use RuntimeException;
  */
 final class After_Image {
 
-	/**
-	 * The journal.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
 	/**
@@ -132,7 +124,7 @@ final class After_Image {
 						continue;
 					}
 					// A row above the fetch budget is read alone: it is only hashed, never encoded or kept.
-					if ( Before_Image::group_is_full( $group, $group_bytes, $row_bytes, $details ) ) {
+					if ( Recording_Limits::group_is_full( $group, $group_bytes, $row_bytes, $details ) ) {
 						$outcome['stopped'] = $this->hash_group( $quoted_table, $details, $group, $group_bytes, $batch, $operations, $results, $outcome['not_fetched'], $results_character_set );
 						if ( '' !== $outcome['stopped'] ) {
 							break 3;
@@ -184,7 +176,6 @@ final class After_Image {
 	 * The result of a row that is gone at close: `D` for a row with a before-image, null (dropped) for an inserted row.
 	 *
 	 * @param string $operation The operation the row was written with.
-	 * @return array|null
 	 */
 	private static function gone( string $operation ) {
 		return 'I' === $operation ? null : array( 'D', null );
@@ -206,7 +197,7 @@ final class After_Image {
 	 * @return string '' or `memory` when the memory guard stopped the reads.
 	 */
 	private function hash_group( string $quoted_table, array $details, array $group, int $group_bytes, array $seq_by_pk, array $operations, array &$results, int &$not_fetched, string $results_character_set ): string {
-		if ( $this->limits->memory_would_be_close( Before_Image::fetch_memory( $details, count( $group ), $group_bytes ) ) ) {
+		if ( $this->limits->memory_would_be_close( Recording_Limits::fetch_memory( $details, count( $group ), $group_bytes ) ) ) {
 			return 'memory';
 		}
 		foreach ( $this->before_images->read_by_key( $quoted_table, $details, array_values( $group ), 'row', $results_character_set ) as $row ) {

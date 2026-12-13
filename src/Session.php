@@ -12,13 +12,7 @@ use RuntimeException;
 /**
  * The checks of the first write and their repetition when the session may have changed.
  *
- * See docs/design.md "Checks on every run". One query reads the session
- * variables, one more checks the journal tables. The session is read again
- * before the next decision that uses statement text whenever it may have
- * changed: after a statement of class `transaction` or `other`, after
- * wpdb::set_sql_mode(), and when the connection object or its character set
- * changed. No package query runs in the filter of a statement that reads a
- * result a package query would replace.
+ * See docs/design.md "Checks on every run".
  *
  * @since 1.0.0
  */
@@ -35,18 +29,10 @@ final class Session {
 	 */
 	private const ACCEPTED_CHARACTER_SETS = array( 'utf8mb4', 'utf8mb3', 'utf8', 'latin1', 'ascii' );
 
-	/**
-	 * The database connection.
-	 *
-	 * @var \wpdb
-	 */
+	/** @var \wpdb */
 	private $database;
 
-	/**
-	 * The journal.
-	 *
-	 * @var Journal
-	 */
+	/** @var Journal */
 	private $journal;
 
 	/**
@@ -56,18 +42,10 @@ final class Session {
 	 */
 	private $transactions;
 
-	/**
-	 * Sends the package's queries.
-	 *
-	 * @var Package_Queries
-	 */
+	/** @var Package_Queries */
 	private $queries;
 
-	/**
-	 * Receives `debug` and a message.
-	 *
-	 * @var callable
-	 */
+	/** @var Output */
 	private $output;
 
 	/**
@@ -221,9 +199,9 @@ final class Session {
 	 * @param Journal           $journal      The journal on the same connection.
 	 * @param Transaction_State $transactions Takes the server's autocommit.
 	 * @param Package_Queries   $queries      Sends the package's queries.
-	 * @param callable          $output       Receives `debug` and a message.
+	 * @param Output            $output       Where debug lines go.
 	 */
-	public function __construct( $database, Journal $journal, Transaction_State $transactions, Package_Queries $queries, callable $output ) {
+	public function __construct( $database, Journal $journal, Transaction_State $transactions, Package_Queries $queries, Output $output ) {
 		$this->database     = $database;
 		$this->journal      = $journal;
 		$this->transactions = $transactions;
@@ -347,7 +325,6 @@ final class Session {
 	 *
 	 * @param string $query      The statement as the filter saw it.
 	 * @param string $last_query What wpdb sent last.
-	 * @return bool
 	 */
 	private static function is_sent_as( string $query, string $last_query ): bool {
 		// A plain comment a later filter put in front: `/* ... */ `, never an executable one.
@@ -369,7 +346,6 @@ final class Session {
 	 * An executable comment (`/*!`, `/*M!`) is not skipped: what it holds
 	 * runs, so the statement has no plain first word.
 	 *
-	 * @param string $query The statement.
 	 * @return string '' when there is none.
 	 */
 	private static function first_word( string $query ): string {
@@ -398,8 +374,6 @@ final class Session {
 
 	/**
 	 * The warning count the connection reports for its last statement, without a query.
-	 *
-	 * @return int
 	 */
 	private function warning_count(): int {
 		$connection = isset( $this->database->dbh ) ? $this->database->dbh : null;
@@ -502,7 +476,6 @@ final class Session {
 				if ( ! is_array( $row ) ) {
 					// Read here: run() puts back the command's last_error afterwards.
 					$database_error = rtrim( trim( (string) $this->database->last_error ), '.' );
-					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Printed by WP-CLI as plain text, never as HTML.
 					throw new RuntimeException( '' === $database_error ? 'the session check returned no row' : $database_error );
 				}
 				return $row;
@@ -528,7 +501,7 @@ final class Session {
 		}
 		$this->connection_fingerprint = $this->connection_fingerprint();
 		if ( array() !== $this->reasons ) {
-			call_user_func( $this->output, 'debug', sprintf( 'The session does not allow reading statement text (%s).', implode( ', ', $this->reasons ) ) );
+			$this->output->debug( sprintf( 'The session does not allow reading statement text (%s).', implode( ', ', $this->reasons ) ) );
 		}
 	}
 
@@ -652,38 +625,15 @@ final class Session {
 	}
 
 	/**
-	 * Whether a time zone has one fixed offset: `+hh:mm`, a named UTC or GMT zone, or SYSTEM on a server that runs in UTC.
-	 *
-	 * Not the recording rule: TIMESTAMP columns are recorded only in a UTC
-	 * session, see is_utc_time_zone(). Kept for the tests that pin which
-	 * zones have a fixed offset.
-	 *
-	 * A named zone with daylight saving time prints two instants an hour
-	 * apart as the same local time once a year. `@@system_time_zone` is the
-	 * abbreviation the operating system used when the server started, so
-	 * only `UTC` there says that SYSTEM never moves: a server in London
-	 * started in winter reports `GMT` and moves to BST in summer.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string $time_zone        @@SESSION.time_zone.
-	 * @param string $system_time_zone @@system_time_zone.
-	 * @return bool
-	 */
-	public static function is_fixed_time_zone( string $time_zone, string $system_time_zone ): bool {
-		if ( 'SYSTEM' === strtoupper( $time_zone ) ) {
-			return 'UTC' === $system_time_zone;
-		}
-		return 1 === preg_match( '/\A(?:[+-][0-9]{1,2}:[0-9]{2}|UTC|GMT|Etc\/UTC|Etc\/GMT)\z/i', $time_zone );
-	}
-
-	/**
 	 * Whether a time zone is UTC: exactly `+00:00` or `UTC`, or SYSTEM on a server that runs in UTC.
 	 *
 	 * A TIMESTAMP prints in the session's time zone, and the before-image
 	 * keeps the printed text. An undo writes it back in UTC, so only a
 	 * session in UTC records it as the instant it is. Another fixed offset
 	 * would be exact too, but the journal does not keep it.
+	 * `@@system_time_zone` is the abbreviation the operating system used when
+	 * the server started, so only `UTC` there says that SYSTEM never moves: a
+	 * server in London started in winter reports `GMT` and moves to BST.
 	 *
 	 * @since 1.0.0
 	 *
@@ -702,7 +652,6 @@ final class Session {
 	 * Whether a session read says UTC; a missing value is never taken as UTC.
 	 *
 	 * @param array $values A row with `time_zone` and `system_time_zone`.
-	 * @return bool
 	 */
 	private static function time_zone_read_is_utc( array $values ): bool {
 		if ( ! isset( $values['time_zone'], $values['system_time_zone'] ) ) {
@@ -763,8 +712,6 @@ final class Session {
 
 	/**
 	 * The connection's client character set and identity, without a query.
-	 *
-	 * @return string
 	 */
 	private function connection_fingerprint(): string {
 		$connection = isset( $this->database->dbh ) ? $this->database->dbh : null;

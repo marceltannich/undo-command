@@ -22,12 +22,22 @@ use WP_CLI\Utils;
  *
  * @since 1.0.0
  */
-class Command {
+class Undo_Command {
 
 	/**
 	 * The fields `wp undo list` shows by default.
 	 */
 	private const LIST_FIELDS = array( 'id', 'time', 'command', 'rows', 'status' );
+
+	/**
+	 * The most characters of a command line `wp undo list` shows in a table, so that one entry fits on one line.
+	 */
+	private const LIST_COMMAND_CHARACTERS = 60;
+
+	/**
+	 * The entries `wp undo list` shows without `--limit`, except as a count or ids.
+	 */
+	private const LIST_DEFAULT_LIMIT = 50;
 
 	/**
 	 * The per-table fields of `wp undo show`.
@@ -54,11 +64,9 @@ class Command {
 	 * table's name exists but does not have the journal's structure. It never
 	 * alters, renames or drops an existing table.
 	 *
-	 * ## EXIT CODES
+	 * Exit code 0: Recording is on, or was already on.
 	 *
-	 * 0: Recording is on, or was already on.
-	 *
-	 * 1: Refused, or the journal tables could not be created or checked, or the setting could not be stored. The setting is left as it was.
+	 * Exit code 1: Refused, or the journal tables could not be created or checked, or the setting could not be stored. The setting is left as it was.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -66,7 +74,6 @@ class Command {
 	 *     Success: Recording is on for this site.
 	 *
 	 * @since 1.0.0
-	 * @when after_wp_load
 	 */
 	public function enable() {
 		global $wpdb;
@@ -130,16 +137,14 @@ class Command {
 	 *
 	 * The journal tables and their entries are kept. While recording is off, old entries are not deleted; drop the two journal tables to remove them.
 	 *
+	 * Exit code 0: Recording is off, or was already off.
+	 *
+	 * Exit code 1: The setting could not be deleted; recording is still on.
+	 *
 	 * ## OPTIONS
 	 *
 	 * [--yes]
 	 * : Answer yes to the confirmation message.
-	 *
-	 * ## EXIT CODES
-	 *
-	 * 0: Recording is off, or was already off.
-	 *
-	 * 1: The setting could not be deleted; recording is still on.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -147,7 +152,6 @@ class Command {
 	 *     Success: Recording is off for this site. The journal was kept.
 	 *
 	 * @since 1.0.0
-	 * @when after_wp_load
 	 *
 	 * @param string[] $args       Positional arguments. The command takes none.
 	 * @param string[] $assoc_args Associative arguments: `yes`.
@@ -183,11 +187,20 @@ class Command {
 	 *
 	 * Default fields: `id`, `time`, `command`, `rows`, `status`. Also available: `user`, the system user who ran the command and, when one was set, the WordPress user ID. Formats: `table`, `csv`, `json`, `yaml`, `ids`, `count`.
 	 *
+	 * Shows the 50 newest entries unless `--limit` asks for more or fewer; `--format=count` and `--format=ids` take every entry unless `--limit` is given. In the `table` format a command line longer than 60 characters is cut and ends with `...`; the other formats show it whole.
+	 *
 	 * Times are in UTC and end with `UTC`. Listing creates no entry.
 	 *
 	 * Statuses: `recording` (the command is still running, or its process ended without closing the entry; never restored), `ready` (complete; `wp undo revert` or `wp undo last` can undo it), `partial` (something was not recorded; never restored), `undone` (already undone).
 	 *
+	 * Exit code 0: The entries were listed.
+	 *
+	 * Exit code 1: Error: refused on this site, or the journal tables are missing or could not be read.
+	 *
 	 * ## OPTIONS
+	 *
+	 * [--limit=<number>]
+	 * : The most entries to show, newest first. Default: 50, and every entry with `--format=count` or `--format=ids`.
 	 *
 	 * [--fields=<fields>]
 	 * : Limit the output to specific fields: id, time, command, rows, status, user.
@@ -205,12 +218,6 @@ class Command {
 	 *   - count
 	 * ---
 	 *
-	 * ## EXIT CODES
-	 *
-	 * 0: The entries were listed.
-	 *
-	 * 1: Error: refused on this site, or the journal tables are missing or could not be read.
-	 *
 	 * ## EXAMPLES
 	 *
 	 *     $ wp undo list --fields=id,command,status --format=csv
@@ -219,31 +226,44 @@ class Command {
 	 *
 	 * @since 1.0.0
 	 * @subcommand list
-	 * @when after_wp_load
 	 *
 	 * @param string[] $args       Positional arguments. The command takes none.
-	 * @param string[] $assoc_args Associative arguments: `fields`, `format`.
+	 * @param string[] $assoc_args Associative arguments: `limit`, `fields`, `format`.
 	 */
 	public function list_( $args, $assoc_args ) {
+		$format = Utils\get_flag_value( $assoc_args, 'format', 'table' );
+		$limit  = null;
+		if ( isset( $assoc_args['limit'] ) ) {
+			// Anything but one string, such as a repeated --limit, is refused.
+			$limit = is_string( $assoc_args['limit'] ) ? $assoc_args['limit'] : '';
+			if ( 1 !== preg_match( '/\A[1-9][0-9]{0,8}\z/', $limit ) ) {
+				WP_CLI::error( sprintf( '--limit must be a whole number from 1 to 999999999, not %s.', Output::printable( $limit ) ) );
+			}
+			$limit = (int) $limit;
+		} elseif ( ! in_array( $format, array( 'count', 'ids' ), true ) ) {
+			// A count or a list of ids is meant for scripts, which need every entry.
+			$limit = self::LIST_DEFAULT_LIMIT;
+		}
 		$reader = self::journal_reader();
 		try {
-			$entries = $reader->entries( get_current_blog_id() );
+			$entries = $reader->entries( get_current_blog_id(), $limit );
 		} catch ( RuntimeException $read_failed ) {
 			WP_CLI::error( rtrim( ucfirst( $read_failed->getMessage() ), '.' ) . '.' );
 		}
 
 		$items = array();
 		foreach ( $entries as $entry ) {
+			$command = Output::printable( (string) $entry['command'] );
 			$items[] = array(
 				'id'      => (int) $entry['id'],
 				'time'    => $entry['started_at'] . ' UTC',
-				'command' => Output::printable( (string) $entry['command'] ),
+				'command' => 'table' === $format ? Output::shortened( $command, self::LIST_COMMAND_CHARACTERS ) : $command,
 				'rows'    => (int) $entry['row_count'],
 				'status'  => Output::printable( (string) $entry['status'] ),
 				'user'    => self::user_label( $entry ),
 			);
 		}
-		if ( 'ids' === Utils\get_flag_value( $assoc_args, 'format', 'table' ) ) {
+		if ( 'ids' === $format ) {
 			$items = array_column( $items, 'id' );
 		}
 		( new Formatter( $assoc_args, self::LIST_FIELDS ) )->display_items( $items );
@@ -252,11 +272,15 @@ class Command {
 	/**
 	 * Shows what one entry changed.
 	 *
-	 * Per table: the rows updated, deleted and inserted. For the entry: its status, the writes that were excluded, and the reasons it is partial: `size_limit` (the entry reached 256 MB, PHP's memory limit came close, or a single row was too large to record), `limit` (`UPDATE` or `DELETE` with `LIMIT`), `rows_mismatch` (the database changed a different number of rows than were read before, a row the read found could not be read again by its key, or a row the command inserted or updated, and no recorded delete of the command removed, was gone when the command ended), `cron_changed_during_command`, `transaction` (a transaction may have been open: the command opened one, autocommit was off, or the transaction state became unknown; rows written while it may be open are not read), `parse_failure`, `bypass_command` (a `wp db` command that sends SQL past the recorder ran inside the recorded process), `no_primary_key` (a write to a table without a primary key), `trigger` (an `UPDATE`, `DELETE` or `INSERT` on a table with a trigger for that event; an `INSERT ... ON DUPLICATE KEY UPDATE` counts as both `INSERT` and `UPDATE`), `foreign_key` (an `UPDATE`, `DELETE` or `INSERT ... ON DUPLICATE KEY UPDATE` on a table that another table's foreign key points at with `CASCADE`, `SET NULL` or `SET DEFAULT` for that event), `sql_mode` and `charset` (the connection's SQL mode or character set does not allow the package to read statements safely; for `charset` also: the connection did not return text as `utf8mb4` when rows were read, before a write or at the end, or a table has a column in a character set that does not convert to Unicode and back unchanged), `other_connection` (a write sent through another database connection than WordPress's own, or `$wpdb->select()` switched to another database before a write or before the command ended), `recording_error` (a journal write or the recorder itself failed), `schema` (a schema change), or `unsupported_statement` (a statement the package cannot record row by row, or a table whose rows it cannot read exactly; README "What it cannot undo" lists the cases).
+	 * Per table: the rows updated, deleted and inserted. For the entry: its status, the writes that were excluded, and the reasons it is partial: `size_limit` (the entry reached 256 MB, PHP's memory limit came close, or a single row was too large to record), `limit` (`UPDATE` or `DELETE` with `LIMIT`), `rows_mismatch` (the database changed a different number of rows than were read before, a row the read found could not be read again by its key, or a row the command inserted or updated, and no recorded delete of the command removed, was gone when the command ended), `cron_changed_during_command`, `transaction` (a transaction may have been open: the command opened one, autocommit was off, or the transaction state became unknown; rows written while it may be open are not read), `bypass_command` (a `wp db` command that sends SQL past the recorder ran inside the recorded process), `no_primary_key` (a write to a table without a primary key), `trigger` (an `UPDATE`, `DELETE` or `INSERT` on a table with a trigger for that event; an `INSERT ... ON DUPLICATE KEY UPDATE` counts as both `INSERT` and `UPDATE`), `foreign_key` (an `UPDATE`, `DELETE` or `INSERT ... ON DUPLICATE KEY UPDATE` on a table that another table's foreign key points at with `CASCADE`, `SET NULL` or `SET DEFAULT` for that event), `sql_mode` and `charset` (the connection's SQL mode or character set does not allow the package to read statements safely; for `charset` also: the connection did not return text as `utf8mb4` when rows were read, before a write or at the end, or a table has a column in a character set that does not convert to Unicode and back unchanged), `other_connection` (a write sent through another database connection than WordPress's own, or `$wpdb->select()` switched to another database before a write or before the command ended), `recording_error` (a journal write or the recorder itself failed), `schema` (a schema change), or `unsupported_statement` (a statement the package cannot record row by row, or a table whose rows it cannot read exactly; README "What it cannot undo" lists the cases).
 	 *
 	 * For an entry that still has status `recording`, the operations are provisional: whether a row counts as updated, deleted or inserted is decided when the entry closes.
 	 *
 	 * `<id>` can be `last`. Formats: `table`, `json`, `yaml`.
+	 *
+	 * Exit code 0: The entry was shown.
+	 *
+	 * Exit code 1: Error: no such entry, refused on this site, or the journal tables are missing or could not be read.
 	 *
 	 * ## OPTIONS
 	 *
@@ -273,18 +297,11 @@ class Command {
 	 *   - yaml
 	 * ---
 	 *
-	 * ## EXIT CODES
-	 *
-	 * 0: The entry was shown.
-	 *
-	 * 1: Error: no such entry, refused on this site, or the journal tables are missing or could not be read.
-	 *
 	 * ## EXAMPLES
 	 *
 	 *     $ wp undo show last --format=json
 	 *
 	 * @since 1.0.0
-	 * @when after_wp_load
 	 *
 	 * @param string[] $args       Positional arguments: the entry's id or `last`.
 	 * @param string[] $assoc_args Associative arguments: `format`.
@@ -359,6 +376,14 @@ class Command {
 	 *
 	 * Distinct exit codes let scripts tell "nothing happened because it was unsafe" apart from a failure.
 	 *
+	 * Exit code 0: Restored, or with `--dry-run`, every check passed.
+	 *
+	 * Exit code 1: Error: entry not found or already undone, a refused site, connection or table, a journal table that does not match its definition, a row that did not match after the restore, PHP's memory limit too close to write a row back, a database error, or a declined or unanswered confirmation.
+	 *
+	 * Exit code 2: Not restored because of conflicts, or because a later entry that is not undone changed the same rows.
+	 *
+	 * Exit code 3: Not restored because the entry is partial or still has status `recording`.
+	 *
 	 * ## OPTIONS
 	 *
 	 * <id>
@@ -370,16 +395,6 @@ class Command {
 	 * [--yes]
 	 * : Answer yes to the confirmation message.
 	 *
-	 * ## EXIT CODES
-	 *
-	 * 0: Restored, or with `--dry-run`, every check passed.
-	 *
-	 * 1: Error: entry not found or already undone, a refused site, connection or table, a journal table that does not match its definition, a row that did not match after the restore, a database error, or a declined or unanswered confirmation.
-	 *
-	 * 2: Not restored because of conflicts, or because a later entry that is not undone changed the same rows.
-	 *
-	 * 3: Not restored because the entry is partial or still has status `recording`.
-	 *
 	 * ## EXAMPLES
 	 *
 	 *     $ wp undo revert 17 --yes
@@ -389,7 +404,6 @@ class Command {
 	 *     Success: Restored 1 row of entry 17.
 	 *
 	 * @since 1.0.0
-	 * @when after_wp_load
 	 *
 	 * @param string[] $args       Positional arguments: the entry's id.
 	 * @param string[] $assoc_args Associative arguments: `dry-run`, `yes`.
@@ -403,6 +417,14 @@ class Command {
 	 *
 	 * If that entry is not `ready`, nothing is restored and its id is named; `last` never skips to an older entry.
 	 *
+	 * Exit code 0: Restored, or with `--dry-run`, every check passed.
+	 *
+	 * Exit code 1: Error: no entry, the entry was already undone, a refused site, connection or table, a journal table that does not match its definition, a row that did not match after the restore, PHP's memory limit too close to write a row back, a database error, or a declined or unanswered confirmation.
+	 *
+	 * Exit code 2: Not restored because of conflicts, or because a later entry that is not undone changed the same rows.
+	 *
+	 * Exit code 3: Not restored because the entry is partial or still has status `recording`.
+	 *
 	 * ## OPTIONS
 	 *
 	 * [--dry-run]
@@ -411,22 +433,11 @@ class Command {
 	 * [--yes]
 	 * : Answer yes to the confirmation message.
 	 *
-	 * ## EXIT CODES
-	 *
-	 * 0: Restored, or with `--dry-run`, every check passed.
-	 *
-	 * 1: Error: no entry, the entry was already undone, a refused site, connection or table, a journal table that does not match its definition, a row that did not match after the restore, a database error, or a declined or unanswered confirmation.
-	 *
-	 * 2: Not restored because of conflicts, or because a later entry that is not undone changed the same rows.
-	 *
-	 * 3: Not restored because the entry is partial or still has status `recording`.
-	 *
 	 * ## EXAMPLES
 	 *
 	 *     $ wp undo last --dry-run
 	 *
 	 * @since 1.0.0
-	 * @when after_wp_load
 	 *
 	 * @param string[] $args       Positional arguments. The command takes none.
 	 * @param string[] $assoc_args Associative arguments: `dry-run`, `yes`.
@@ -463,10 +474,6 @@ class Command {
 	 * `y`, which a script cannot tell apart from a restore. Here the Restorer
 	 * gets false, writes nothing and exits with 1. No terminal and no answer
 	 * count as no.
-	 *
-	 * @param string   $question   The question.
-	 * @param string[] $assoc_args `yes` answers it.
-	 * @return bool
 	 */
 	private static function confirmed( string $question, array $assoc_args ): bool {
 		if ( Utils\get_flag_value( $assoc_args, 'yes', false ) ) {
@@ -480,8 +487,6 @@ class Command {
 
 	/**
 	 * Where the Restorer's messages go.
-	 *
-	 * @return callable
 	 */
 	private static function undo_output(): callable {
 		return static function ( string $kind, string $message ) {
@@ -499,8 +504,6 @@ class Command {
 
 	/**
 	 * The journal reader, after the refusal checks of `wp undo enable` and the check that both journal tables exist.
-	 *
-	 * @return Journal_Reader
 	 */
 	private static function journal_reader(): Journal_Reader {
 		global $wpdb;
@@ -510,22 +513,20 @@ class Command {
 			WP_CLI::error( $refusal );
 		}
 		$journal = new Journal( $wpdb );
+		$schema  = new Journal_Schema( $wpdb, $journal );
 		try {
-			$missing_tables = ( new Journal_Schema( $wpdb, $journal ) )->missing_tables();
+			$missing_table_error = $schema->missing_table_error( $schema->lower_case_table_names() );
 		} catch ( RuntimeException $check_failed ) {
 			WP_CLI::error( sprintf( 'The journal tables could not be checked: %s.', rtrim( $check_failed->getMessage(), '.' ) ) );
 		}
-		if ( array() !== $missing_tables ) {
-			WP_CLI::error( sprintf( "The journal table %s is missing. Run 'wp undo enable' to create it.", $missing_tables[0] ) );
+		if ( '' !== $missing_table_error ) {
+			WP_CLI::error( $missing_table_error . '.' );
 		}
 		return new Journal_Reader( $wpdb, $journal );
 	}
 
 	/**
 	 * An entry id from the command line, or an error.
-	 *
-	 * @param string $argument The argument.
-	 * @return int
 	 */
 	private static function entry_id( string $argument ): int {
 		if ( 1 !== preg_match( '/\A[1-9][0-9]{0,17}\z/', $argument ) ) {
@@ -536,9 +537,6 @@ class Command {
 
 	/**
 	 * The `user` field: the system user, and the WordPress user ID when one was set.
-	 *
-	 * @param array $entry The entry.
-	 * @return string
 	 */
 	private static function user_label( array $entry ): string {
 		$system_user = Output::printable( (string) $entry['system_user'] );
@@ -612,8 +610,6 @@ class Command {
 
 	/**
 	 * Whether recording is on for the current site.
-	 *
-	 * @return bool
 	 */
 	private static function is_recording_on(): bool {
 		return '1' === get_option( self::ENABLED_OPTION );
@@ -656,8 +652,6 @@ class Command {
 	 * Whether the stored option is not autoloaded.
 	 *
 	 * WordPress 6.0 to 6.5 write `no`, 6.6 and later `off`.
-	 *
-	 * @return bool
 	 */
 	private static function is_autoload_off(): bool {
 		global $wpdb;
@@ -699,7 +693,6 @@ class Command {
 	 * When the function failed without a query (a filter, a missing row), an
 	 * older error in wpdb would name the wrong cause.
 	 *
-	 * @param callable $option_call Returns true on success.
 	 * @return string|null Null on success, otherwise the reason.
 	 */
 	private static function database_error_of( callable $option_call ) {
@@ -711,7 +704,6 @@ class Command {
 			return null;
 		}
 
-		$database_error = $wpdb->num_queries > $queries_before ? rtrim( trim( (string) $wpdb->last_error ), '.' ) : '';
-		return '' === $database_error ? 'the database gave no reason' : $database_error;
+		return Journal::database_error( $wpdb->num_queries > $queries_before ? (string) $wpdb->last_error : '' );
 	}
 }
