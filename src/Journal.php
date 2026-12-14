@@ -75,7 +75,7 @@ class Journal {
 	const QUERY_MARKER = ' /* undo-command */';
 
 	/**
-	 * Bytes the `command` column holds: TEXT.
+	 * Bytes the `command` column holds: BLOB.
 	 */
 	private const COMMAND_BYTES = 65535;
 
@@ -221,9 +221,10 @@ class Journal {
 
 		$reasons = self::reasons_json( $entry['reasons'] );
 		// Free text is sent as hex: no byte of it can end the literal, whatever
-		// character set the command switched the connection to.
+		// character set the command switched the connection to. The columns
+		// are binary, so the valid UTF-8 bytes are stored as they are.
 		list( $entry_id, $restore_error ) = $this->insert_keeping_last_insert_id(
-			'INSERT INTO ' . $this->quoted_entries_table() . ' (blog_id, command, wp_user, system_user, started_at, status, partial_reasons, excluded_count) VALUES (%d, CONVERT(UNHEX(%s) USING utf8mb4), %d, CONVERT(UNHEX(%s) USING utf8mb4), %s, %s, ' . ( null === $reasons ? 'NULL' : '%s' ) . ', %d)',
+			'INSERT INTO ' . $this->quoted_entries_table() . ' (blog_id, command, wp_user, system_user, started_at, status, partial_reasons, excluded_count) VALUES (%d, UNHEX(%s), %d, UNHEX(%s), %s, %s, ' . ( null === $reasons ? 'NULL' : '%s' ) . ', %d)',
 			array_merge(
 				array(
 					(int) $entry['blog_id'],

@@ -27,19 +27,26 @@ final class Journal_Schema {
 	 * as MySQL 8 spells it, nullable, default (null for none) and whether the
 	 * column is AUTO_INCREMENT.
 	 *
+	 * Text of the entries table is stored in binary columns: `wp search-replace`
+	 * rewrites every column whose type contains `text` or `varchar`
+	 * (Search_Replace_Command::is_text_col() in wp-cli/search-replace-command
+	 * 2.1.11 and in the WP-CLI 3.0.1 Phar), and a journal write is never
+	 * recorded, so a replace would change stored command lines and statuses
+	 * for good. `blob`, `varbinary` and `char` do not match.
+	 *
 	 * @since 0.1.0
 	 */
 	const COLUMNS = array(
 		Journal::ENTRIES_TABLE => array(
 			'id'              => array( 'bigint unsigned', false, null, true ),
 			'blog_id'         => array( 'bigint unsigned', false, '0', false ),
-			'command'         => array( 'text', false, null, false ),
+			'command'         => array( 'blob', false, null, false ),
 			'wp_user'         => array( 'bigint unsigned', false, '0', false ),
-			'system_user'     => array( 'varchar(64)', false, '', false ),
+			'system_user'     => array( 'varbinary(64)', false, '', false ),
 			'started_at'      => array( 'datetime', false, null, false ),
 			'finished_at'     => array( 'datetime', true, null, false ),
-			'status'          => array( 'varchar(20)', false, null, false ),
-			'partial_reasons' => array( 'text', true, null, false ),
+			'status'          => array( 'varbinary(20)', false, null, false ),
+			'partial_reasons' => array( 'blob', true, null, false ),
 			'row_count'       => array( 'int unsigned', false, '0', false ),
 			'byte_count'      => array( 'bigint unsigned', false, '0', false ),
 			'excluded_count'  => array( 'int unsigned', false, '0', false ),
@@ -86,13 +93,13 @@ final class Journal_Schema {
 		Journal::ENTRIES_TABLE => "
   id bigint unsigned NOT NULL AUTO_INCREMENT,
   blog_id bigint unsigned NOT NULL DEFAULT 0,
-  command text NOT NULL,
+  command blob NOT NULL,
   wp_user bigint unsigned NOT NULL DEFAULT 0,
-  system_user varchar(64) NOT NULL DEFAULT '',
+  system_user varbinary(64) NOT NULL DEFAULT '',
   started_at datetime NOT NULL,
   finished_at datetime NULL,
-  status varchar(20) NOT NULL,
-  partial_reasons text NULL,
+  status varbinary(20) NOT NULL,
+  partial_reasons blob NULL,
   row_count int unsigned NOT NULL DEFAULT 0,
   byte_count bigint unsigned NOT NULL DEFAULT 0,
   excluded_count int unsigned NOT NULL DEFAULT 0,

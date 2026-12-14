@@ -65,13 +65,13 @@ final class Journal_Structure_Test extends TestCase {
 		return array(
 			self::column( 'id', 'bigint(20) unsigned', 'NO', null, 'auto_increment' ),
 			self::column( 'blog_id', 'bigint(20) unsigned', 'NO', '0' ),
-			self::column( 'command', 'text', 'NO', null ),
+			self::column( 'command', 'blob', 'NO', null ),
 			self::column( 'wp_user', 'bigint(20) unsigned', 'NO', '0' ),
-			self::column( 'system_user', 'varchar(64)', 'NO', "''" ),
+			self::column( 'system_user', 'varbinary(64)', 'NO', "''" ),
 			self::column( 'started_at', 'datetime', 'NO', null ),
 			self::column( 'finished_at', 'datetime', 'YES', 'NULL' ),
-			self::column( 'status', 'varchar(20)', 'NO', null ),
-			self::column( 'partial_reasons', 'text', 'YES', 'NULL' ),
+			self::column( 'status', 'varbinary(20)', 'NO', null ),
+			self::column( 'partial_reasons', 'blob', 'YES', 'NULL' ),
 			self::column( 'row_count', 'int(10) unsigned', 'NO', '0' ),
 			self::column( 'byte_count', 'bigint(20) unsigned', 'NO', '0' ),
 			self::column( 'excluded_count', 'int(10) unsigned', 'NO', '0' ),
@@ -205,7 +205,7 @@ final class Journal_Structure_Test extends TestCase {
 			'nullable where NOT NULL is expected' => array(
 				'undo_entries',
 				self::MARIADB_TABLE,
-				self::replace_column( $entries_columns, 'command', self::column( 'command', 'text', 'YES', 'NULL' ) ),
+				self::replace_column( $entries_columns, 'command', self::column( 'command', 'blob', 'YES', 'NULL' ) ),
 				$entries_keys,
 				'column command allows NULL, expected NOT NULL',
 			),
@@ -226,14 +226,14 @@ final class Journal_Structure_Test extends TestCase {
 			'default where none is expected'      => array(
 				'undo_entries',
 				self::MARIADB_TABLE,
-				self::replace_column( $entries_columns, 'status', self::column( 'status', 'varchar(20)', 'NO', "'ready'" ) ),
+				self::replace_column( $entries_columns, 'status', self::column( 'status', 'varbinary(20)', 'NO', "'ready'" ) ),
 				$entries_keys,
 				"column status has default 'ready', expected no default",
 			),
 			'no default where one is expected'    => array(
 				'undo_entries',
 				self::MARIADB_TABLE,
-				self::replace_column( $entries_columns, 'system_user', self::column( 'system_user', 'varchar(64)', 'NO', null ) ),
+				self::replace_column( $entries_columns, 'system_user', self::column( 'system_user', 'varbinary(64)', 'NO', null ) ),
 				$entries_keys,
 				"column system_user has no default, expected default ''",
 			),
@@ -327,16 +327,26 @@ final class Journal_Structure_Test extends TestCase {
 				array_merge( $rows_keys, array( self::key_part( 'by_table', 1, 1, 'table_name' ) ) ),
 				'unexpected key by_table',
 			),
-			'text widened to mediumtext'          => array(
+			'command as text, which search-replace rewrites' => array(
 				'undo_entries',
 				self::MARIADB_TABLE,
-				self::replace_column(
-					self::replace_column( $entries_columns, 'command', self::column( 'command', 'mediumtext', 'NO', null ) ),
-					'partial_reasons',
-					self::column( 'partial_reasons', 'longtext', 'YES', 'NULL' )
-				),
-				array_slice( $entries_keys, 0, 1 ),
-				'missing key blog_status',
+				self::replace_column( $entries_columns, 'command', self::column( 'command', 'text', 'NO', null ) ),
+				$entries_keys,
+				'column command is text, expected blob',
+			),
+			'status as varchar, which search-replace rewrites' => array(
+				'undo_entries',
+				self::MARIADB_TABLE,
+				self::replace_column( $entries_columns, 'status', self::column( 'status', 'varchar(20)', 'NO', null ) ),
+				$entries_keys,
+				'column status is varchar(20), expected varbinary(20)',
+			),
+			'blob widened to mediumblob'          => array(
+				'undo_entries',
+				self::MARIADB_TABLE,
+				self::replace_column( $entries_columns, 'partial_reasons', self::column( 'partial_reasons', 'mediumblob', 'YES', 'NULL' ) ),
+				$entries_keys,
+				'column partial_reasons is mediumblob, expected blob',
 			),
 			'text instead of bytes'               => array(
 				'undo_rows',
@@ -345,12 +355,12 @@ final class Journal_Structure_Test extends TestCase {
 				$rows_keys,
 				'column table_name is varchar(255), expected varbinary(255)',
 			),
-			'text narrowed to tinytext'           => array(
+			'blob narrowed to tinyblob'           => array(
 				'undo_entries',
 				self::MARIADB_TABLE,
-				self::replace_column( $entries_columns, 'command', self::column( 'command', 'tinytext', 'NO', null ) ),
+				self::replace_column( $entries_columns, 'command', self::column( 'command', 'tinyblob', 'NO', null ) ),
 				$entries_keys,
-				'column command is tinytext, expected text',
+				'column command is tinyblob, expected blob',
 			),
 			'longblob is not a text column'       => array(
 				'undo_rows',
@@ -422,20 +432,20 @@ final class Journal_Structure_Test extends TestCase {
 					array(
 						self::column( 'id', 'bigint unsigned', 'NO', null, 'auto_increment' ),
 						self::column( 'blog_id', 'bigint unsigned', 'NO', '0' ),
-						self::column( 'command', 'text', 'NO', null ),
+						self::column( 'command', 'blob', 'NO', null ),
 						self::column( 'wp_user', 'bigint unsigned', 'NO', '0' ),
-						self::column( 'system_user', 'varchar(64)', 'NO', '' ),
+						self::column( 'system_user', 'varbinary(64)', 'NO', '' ),
 						self::column( 'started_at', 'datetime', 'NO', null ),
 						self::column( 'finished_at', 'datetime', 'YES', null ),
-						self::column( 'status', 'varchar(20)', 'NO', null ),
-						self::column( 'partial_reasons', 'text', 'YES', null ),
+						self::column( 'status', 'varbinary(20)', 'NO', null ),
+						self::column( 'partial_reasons', 'blob', 'YES', null ),
 						self::column( 'row_count', 'int unsigned', 'NO', '0' ),
 						self::column( 'byte_count', 'bigint unsigned', 'NO', '0' ),
 						self::column( 'excluded_count', 'int unsigned', 'NO', '0' ),
 						self::column( 'undone_by', 'bigint unsigned', 'YES', null ),
 					),
 					'status',
-					self::column( 'status', 'varchar(20)', 'NO', 'NULL' )
+					self::column( 'status', 'varbinary(20)', 'NO', 'NULL' )
 				),
 				$entries_keys,
 				"column status has default 'NULL', expected no default",
@@ -443,7 +453,7 @@ final class Journal_Structure_Test extends TestCase {
 			'string NULL default on MariaDB'      => array(
 				'undo_entries',
 				self::MARIADB_TABLE,
-				self::replace_column( $entries_columns, 'status', self::column( 'status', 'varchar(20)', 'NO', "'NULL'" ) ),
+				self::replace_column( $entries_columns, 'status', self::column( 'status', 'varbinary(20)', 'NO', "'NULL'" ) ),
 				$entries_keys,
 				"column status has default 'NULL', expected no default",
 			),
@@ -457,14 +467,14 @@ final class Journal_Structure_Test extends TestCase {
 		$this->assertSame( $expected_difference, Journal_Structure::difference( $journal_table, $table_row, $column_rows, $index_rows ) );
 	}
 
-	public function test_text_columns_widened_by_a_character_set_conversion_match() {
+	public function test_text_columns_that_search_replace_would_rewrite_do_not_match_even_when_widened() {
 		$columns = self::replace_column(
 			self::replace_column( self::entries_columns_as_mariadb_reports_them(), 'command', self::column( 'command', 'mediumtext', 'NO', null ) ),
 			'partial_reasons',
 			self::column( 'partial_reasons', 'longtext', 'YES', 'NULL' )
 		);
 
-		$this->assertSame( '', Journal_Structure::difference( 'undo_entries', self::MARIADB_TABLE, $columns, self::entries_keys() ) );
+		$this->assertSame( 'column command is mediumtext, expected blob', Journal_Structure::difference( 'undo_entries', self::MARIADB_TABLE, $columns, self::entries_keys() ) );
 	}
 
 	public function data_attachments() {

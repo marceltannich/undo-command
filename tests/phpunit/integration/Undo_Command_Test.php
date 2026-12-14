@@ -1008,8 +1008,8 @@ final class Undo_Command_Test extends WP_UnitTestCase {
 	/*
 	 * A host converts every table of a site that started on utf8 (utf8mb3) or
 	 * latin1 to utf8mb4 with ALTER TABLE ... CONVERT TO CHARACTER SET. The
-	 * server then widens TEXT to MEDIUMTEXT so that the column still holds as
-	 * many characters. A journal converted this way is still accepted
+	 * conversion leaves binary columns alone, and every text column of the
+	 * journal is binary, so a journal converted this way is still accepted
 	 * (design.md "The journal").
 	 */
 	public function converted_character_sets() {
@@ -1078,14 +1078,14 @@ final class Undo_Command_Test extends WP_UnitTestCase {
 		global $wpdb;
 
 		$journal = $this->install_design_tables();
-		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . " MODIFY status varchar(20) NOT NULL DEFAULT 'NULL'" );
+		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . " MODIFY status varbinary(20) NOT NULL DEFAULT 'NULL'" );
 
 		$this->assert_enable_refuses_and_stores_nothing( "Recording turned on although status has DEFAULT 'NULL'." );
 	}
 
 	/*
-	 * Text widening, attachments from other databases, server-specific
-	 * column output, long prefixes and autoload.
+	 * Widened and narrowed columns, attachments from other databases,
+	 * server-specific column output, long prefixes and autoload.
 	 */
 
 	private function is_mariadb() {
@@ -1112,7 +1112,7 @@ final class Undo_Command_Test extends WP_UnitTestCase {
 		global $wpdb;
 
 		$journal = $this->install_design_tables();
-		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY partial_reasons text NULL INVISIBLE' );
+		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY partial_reasons blob NULL INVISIBLE' );
 		$this->assertSame( '', (string) $wpdb->last_error );
 
 		$this->assert_enable_refuses_and_stores_nothing( 'Recording turned on with an invisible column.' );
@@ -1167,35 +1167,45 @@ final class Undo_Command_Test extends WP_UnitTestCase {
 	}
 
 	/*
-	 * Only text columns may be wider than the design (a character set
-	 * conversion makes them so). A varchar column that was widened, a narrower
-	 * text type and a blob are refused.
+	 * No column may be wider or narrower than the design. The text of the
+	 * entries table is binary, so `wp search-replace` skips it; the same
+	 * columns as text or varchar are refused.
 	 */
-	public function test_enable_still_refuses_a_widened_varchar_column() {
+	public function test_enable_still_refuses_a_widened_varbinary_column() {
 		global $wpdb;
 
 		$journal = $this->install_design_tables();
-		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY status varchar(255) NOT NULL' );
+		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY status varbinary(255) NOT NULL' );
 
-		$this->assert_enable_refuses_and_stores_nothing( 'Recording turned on with status varchar(255).' );
+		$this->assert_enable_refuses_and_stores_nothing( 'Recording turned on with status varbinary(255).' );
 	}
 
-	public function test_enable_still_refuses_a_text_column_narrowed_to_tinytext() {
+	public function test_enable_still_refuses_a_blob_column_narrowed_to_tinyblob() {
 		global $wpdb;
 
 		$journal = $this->install_design_tables();
-		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY command tinytext NOT NULL' );
+		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY command tinyblob NOT NULL' );
 
-		$this->assert_enable_refuses_and_stores_nothing( 'Recording turned on with command tinytext.' );
+		$this->assert_enable_refuses_and_stores_nothing( 'Recording turned on with command tinyblob.' );
 	}
 
-	public function test_enable_still_refuses_a_text_column_turned_into_a_blob() {
+	public function test_enable_still_refuses_a_blob_column_widened_to_mediumblob() {
 		global $wpdb;
 
 		$journal = $this->install_design_tables();
 		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY command mediumblob NOT NULL' );
 
 		$this->assert_enable_refuses_and_stores_nothing( 'Recording turned on with command mediumblob.' );
+	}
+
+	public function test_enable_refuses_text_columns_that_search_replace_would_rewrite() {
+		global $wpdb;
+
+		$journal = $this->install_design_tables();
+		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY command text NOT NULL, MODIFY status varchar(20) NOT NULL' );
+		$this->assertSame( '', (string) $wpdb->last_error );
+
+		$this->assert_enable_refuses_and_stores_nothing( 'Recording turned on with command text and status varchar(20).' );
 	}
 
 	/*
@@ -1214,16 +1224,18 @@ final class Undo_Command_Test extends WP_UnitTestCase {
 	public function test_enable_refuses_a_quoted_string_default_that_looks_like_mariadb_quoting() {
 		global $wpdb;
 
-		// MySQL reports this default as the text '' (two quotes); a parser
-		// that strips quotes on MySQL too would read it as the empty string.
+		// MariaDB reports this default quoted, as six quotes. MySQL 8 reports a
+		// varchar default as the text '' (two quotes), which a parser that
+		// strips quotes on MySQL too would read as the empty string, and a
+		// binary default other than the empty one in hex (0x2727).
 		$journal = $this->install_design_tables();
 		// Six quote characters: a string literal that holds two quotes.
 		$two_quotes_literal = str_repeat( "'", 6 );
-		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY system_user varchar(64) NOT NULL DEFAULT ' . $two_quotes_literal );
+		$wpdb->query( 'ALTER TABLE ' . $this->quoted( $journal->entries_table() ) . ' MODIFY system_user varbinary(64) NOT NULL DEFAULT ' . $two_quotes_literal );
 		$this->assertSame( '', (string) $wpdb->last_error );
 		$this->assertContains(
 			$wpdb->get_var( $wpdb->prepare( 'SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s', $journal->entries_table(), 'system_user' ) ),
-			array( str_repeat( "'", 2 ), str_repeat( "'", 6 ) )
+			array( str_repeat( "'", 2 ), str_repeat( "'", 6 ), '0x' . bin2hex( str_repeat( "'", 2 ) ) )
 		);
 
 		$this->assert_enable_refuses_and_stores_nothing( 'Recording turned on although system_user defaults to two quote characters.' );

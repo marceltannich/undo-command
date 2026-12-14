@@ -485,7 +485,7 @@ Two tables, created by `wp undo enable`, never during a recorded command. A `CRE
 
 1. **Inspect.** For each journal table that exists, it reads the structure from `information_schema` and compares it with the definition below:
    - `TABLE_TYPE` is `BASE TABLE` and `ENGINE` is `InnoDB`.
-   - The same columns in the same order, with the same type, nullability and default. Integer display widths are ignored, so `bigint(20) unsigned` equals `bigint unsigned`. A `text` column may also be `mediumtext` or `longtext`: converting a table to utf8mb4 widens `text` so that it still holds as many characters. Every other type must match exactly. Defaults are read as each server writes them: MariaDB quotes string defaults and writes a missing default as the text `NULL`, MySQL returns SQL `NULL` for a missing default, so a string default `'NULL'` is a difference on both.
+   - The same columns in the same order, with the same type, nullability and default. Integer display widths are ignored, so `bigint(20) unsigned` equals `bigint unsigned`. Every other part of the type must match exactly. The journal has no character column that a conversion to utf8mb4 could widen: `ALTER TABLE ... CONVERT TO CHARACTER SET` leaves binary columns as they are. Defaults are read as each server writes them: MariaDB quotes string defaults and writes a missing default as the text `NULL`, MySQL returns SQL `NULL` for a missing default, so a string default `'NULL'` is a difference on both.
    - `EXTRA` is `auto_increment` on `id` and empty everywhere else. Anything else changes how a journal write behaves and is a difference: `ON UPDATE`, generated columns, invisible columns and expression defaults.
    - The same primary key and secondary keys with the same names, uniqueness and column order.
    - No CHECK constraint, no foreign key from the table or from another table to it, and no trigger on it.
@@ -498,7 +498,7 @@ Table names are matched as the server matches them: exactly when `lower_case_tab
 
 If the option says recording is on but a journal table is missing (a database imported from another site, a table dropped by hand, the option set with `wp option update`), the recorder does not create it. It prints a warning that names `wp undo enable`, records nothing for that command, and never stops it.
 
-Free text (`command`, `system_user`) is sent as hex and converted on the server (`CONVERT(UNHEX(...) USING utf8mb4)`), so that no byte of it can end a string literal, whatever character set the command switched the connection to. An empty reason list is stored as SQL `NULL`. The entry row is inserted inside the `query` filter of the command's statement, so the recorder reads `LAST_INSERT_ID()` before that `INSERT` and sets it back with `SELECT LAST_INSERT_ID(CAST('<value>' AS UNSIGNED))` afterwards, from the decimal text, so that an id above PHP's integer range survives. The same holds for every `INSERT` of journal rows, checked after each batch, so that a later batch cannot hide a failed one. If it cannot be set back, the rows stay, the transaction state counts as unknown, recording stops with `recording_error`, and the warning says that `LAST_INSERT_ID()` was changed. `table_name` and `pk_json` are `varbinary`, written from hex, so that a journal created in any character set (a `latin1` site, for example) keeps every byte. A failed journal row write names only the error number in its warning (`a journal row write failed (MySQL error <n>)`), because the server's message can quote a value.
+Free text (`command`, `system_user`) is checked as valid UTF-8 in PHP and sent as hex (`UNHEX(...)`), so that no byte of it can end a string literal, whatever character set the command switched the connection to. The text columns of the entries table (`command`, `system_user`, `status`, `partial_reasons`) are binary, so the server stores those UTF-8 bytes as they are and returns them unconverted. An empty reason list is stored as SQL `NULL`. The entry row is inserted inside the `query` filter of the command's statement, so the recorder reads `LAST_INSERT_ID()` before that `INSERT` and sets it back with `SELECT LAST_INSERT_ID(CAST('<value>' AS UNSIGNED))` afterwards, from the decimal text, so that an id above PHP's integer range survives. The same holds for every `INSERT` of journal rows, checked after each batch, so that a later batch cannot hide a failed one. If it cannot be set back, the rows stay, the transaction state counts as unknown, recording stops with `recording_error`, and the warning says that `LAST_INSERT_ID()` was changed. `table_name` and `pk_json` are `varbinary`, written from hex, so that a journal created in any character set (a `latin1` site, for example) keeps every byte. A failed journal row write names only the error number in its warning (`a journal row write failed (MySQL error <n>)`), because the server's message can quote a value.
 
 1.0.0 stores no schema version. A release that changes the schema adds a version option then; a missing version option means the 1.0.0 schema.
 
@@ -506,13 +506,13 @@ Free text (`command`, `system_user`) is sent as hex and converted on the server 
 CREATE TABLE {base_prefix}undo_entries (
   id bigint unsigned NOT NULL AUTO_INCREMENT,
   blog_id bigint unsigned NOT NULL DEFAULT 0,
-  command text NOT NULL,           -- the command line, with secrets masked
+  command blob NOT NULL,           -- the command line, with secrets masked; UTF-8
   wp_user bigint unsigned NOT NULL DEFAULT 0,
-  system_user varchar(64) NOT NULL DEFAULT '',
+  system_user varbinary(64) NOT NULL DEFAULT '', -- UTF-8, at most 64 bytes
   started_at datetime NOT NULL,    -- UTC, when recording started
   finished_at datetime NULL,       -- UTC
-  status varchar(20) NOT NULL,     -- recording, ready, partial, undone
-  partial_reasons text NULL,       -- JSON list
+  status varbinary(20) NOT NULL,   -- recording, ready, partial, undone
+  partial_reasons blob NULL,       -- JSON list
   row_count int unsigned NOT NULL DEFAULT 0,
   byte_count bigint unsigned NOT NULL DEFAULT 0,
   excluded_count int unsigned NOT NULL DEFAULT 0,
@@ -540,6 +540,7 @@ Decisions:
 
 - **Same database, not a separate file.** A SQLite file next to the site would survive `wp db import`, but it needs `pdo_sqlite`, which many hosts lack, and it cannot share a transaction with the data. The journal is about undoing WP-CLI commands, not about surviving database replacement.
 - **Compressed binary, not readable JSON.** `before_data` is `gzdeflate()`d JSON in a `longblob`. That keeps large search-replace entries small, and it means `wp search-replace --all-tables` cannot match and rewrite strings inside the journal. Without that, a search-replace would corrupt the record of itself.
+- **No text columns in the journal.** `wp search-replace` rewrites every column whose type contains `text` or `varchar`, also with `--all-tables`, and a write to the journal is never recorded, so the change could not be undone. The text of the entries table is therefore stored in `blob` and `varbinary` columns, which it skips: a replace of a word in a stored command line, or of `ready`, would otherwise change the journal for good. `operation` is `char(1)`, which it skips as well. Comparisons of `status` are binary, which is what the fixed ASCII values need.
 - **Only a hash of the after-image.** Conflict detection only needs to know whether a row still looks like the command left it. `wp undo show --rows` displays the current row for the "after" column.
 - **Secrets in the command line are masked.** Arguments marked `sensitive: true` in the command's synopsis are masked, as WP-CLI 3 masks them in its own output. The command is found by walking the registered commands with `find_subcommand()`, which runs no hook. Because older and third-party commands rarely mark them, arguments named like secrets are masked as well.
 

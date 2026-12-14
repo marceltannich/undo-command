@@ -24,10 +24,10 @@ final class Journal_Structure {
 	 * Anything that changes how a write to the journal behaves is a
 	 * difference: column EXTRA other than AUTO_INCREMENT on `id` (ON UPDATE,
 	 * generated, invisible, expression defaults), CHECK constraints, foreign
-	 * keys from or to the table, and triggers. Character set and collation
-	 * are not compared, so a `text` column may also be `mediumtext` or
-	 * `longtext`, which a conversion to utf8mb4 produces. Integer display
-	 * widths are ignored: MariaDB reports `bigint(20) unsigned` where MySQL 8
+	 * keys from or to the table, and triggers. Every text column of the
+	 * journal is binary, so character set and collation do not apply, and a
+	 * conversion of the table to utf8mb4 leaves the types alone. Integer
+	 * display widths are ignored: MariaDB reports `bigint(20) unsigned` where MySQL 8
 	 * reports `bigint unsigned`.
 	 *
 	 * @since 0.1.0
@@ -119,10 +119,7 @@ final class Journal_Structure {
 		list( $expected_type, $expected_nullable, $expected_default, $expected_auto_increment ) = $expected_column;
 
 		$existing_type = preg_replace( '/^(tinyint|smallint|mediumint|int|bigint)\(\d+\)/', '$1', strtolower( (string) $existing_column['column_type'] ) );
-		// Converting a table to utf8mb4 widens TEXT so that it still holds as
-		// many characters; a wider text column stores everything `text` does.
-		$widened_text = 'text' === $expected_type && in_array( $existing_type, array( 'mediumtext', 'longtext' ), true );
-		if ( $expected_type !== $existing_type && ! $widened_text ) {
+		if ( $expected_type !== $existing_type ) {
 			return sprintf( 'column %s is %s, expected %s', $column_name, $existing_type, $expected_type );
 		}
 

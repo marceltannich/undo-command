@@ -396,7 +396,7 @@ final class Recorder_Test extends TestCase {
 		$this->assertCount( 1, $writes );
 		$this->assertStringStartsWith( 'INSERT INTO `wp_undo_entries`', $writes[0] );
 		$this->assertStringContainsString( "'recording'", $writes[0] );
-		$this->assertStringContainsString( "CONVERT(UNHEX('" . bin2hex( 'option update blogname Example' ) . "') USING utf8mb4)", $writes[0] );
+		$this->assertStringContainsString( "(0, UNHEX('" . bin2hex( 'option update blogname Example' ) . "'), ", $writes[0] );
 
 		$this->recorder->close();
 
