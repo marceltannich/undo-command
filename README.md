@@ -4,6 +4,8 @@
 
 > Status: 0.1.0, the first release. See [CHANGELOG.md](CHANGELOG.md). After `wp undo enable`, single-table `UPDATE` and `DELETE` statements, single-row inserts and single-row `INSERT ... ON DUPLICATE KEY UPDATE` are recorded row by row, inserts and upserts only when the package knows their keys exactly (see [What it cannot undo](#what-it-cannot-undo)). Entries older than 30 days are deleted when a later recorded command ends. `wp undo list` and `wp undo show` show the entries, and `wp undo revert` and `wp undo last` undo one entry with status `ready`. `wp undo prune` and the other items of [docs/roadmap.md](docs/roadmap.md) come later.
 
+For years my WP-CLI talks had one goal: taking the fear out of the command line. One fear always stayed: "What if I break something?" This package is my answer to it. It is a first version, built with a team of AI agents and tested hard, and now it needs people who run WP-CLI on real sites. Issues and pull requests are very welcome.
+
 ## The problem
 
 WP-CLI writes to the database the moment you press return. There is no preview unless you remembered `--dry-run`, and there is no undo.
@@ -30,7 +32,7 @@ The full design, including the parts that are hard, is in [docs/design.md](docs/
 
 ```console
 $ wp search-replace 'staging.example.com' 'exmaple.com'
-Success: Made 4,212 replacements.
+Success: Made 4212 replacements.
 
 $ wp undo list
 +----+-------------------------+------------------------------------------------+------+--------+
