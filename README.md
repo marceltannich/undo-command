@@ -6,9 +6,9 @@ For years my WP-CLI talks had one goal: taking the fear out of the command line.
 
 > Status: 0.1.0, the first release. Single sites, MySQL and MariaDB. See [CHANGELOG.md](CHANGELOG.md).
 
-## The problem
+## Why
 
-WP-CLI writes to the database the moment you press return. A typo in a search-replace, a delete that caught more posts than you thought, an option changed on production instead of staging: today the only way back is a backup. Restoring one also throws away everything that happened after it.
+A terminal does what you type, the moment you press return. That is what makes WP-CLI fast. It also means a typo in a search-replace, or a delete that caught more posts than you thought, is in the database right away, and the usual way back is a backup, which also takes back everything that happened after it.
 
 `wp undo` takes back one command. Everything else stays as it is.
 
