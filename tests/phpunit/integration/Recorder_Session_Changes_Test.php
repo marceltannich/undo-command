@@ -98,8 +98,14 @@ final class Recorder_Session_Changes_Test extends Recording_Test_Case {
 
 		// The first write is excluded and runs the lazy session check in the default mode.
 		$this->write_transient();
+		// WordPress 7.2 lists NO_BACKSLASH_ESCAPES as incompatible; a plugin can still allow it through this filter.
+		$allow_no_backslash_escapes = static function ( $modes ) {
+			return array_diff( $modes, array( 'NO_BACKSLASH_ESCAPES' ) );
+		};
+		add_filter( 'incompatible_sql_modes', $allow_no_backslash_escapes );
 		// A public wpdb method; it sends SET SESSION sql_mode with mysqli_query(), past the filter.
 		$wpdb->set_sql_mode( array( 'NO_BACKSLASH_ESCAPES' ) );
+		remove_filter( 'incompatible_sql_modes', $allow_no_backslash_escapes );
 		$this->update_test_option_disguised_as_a_transient_write();
 		$recorder->close();
 

@@ -259,7 +259,8 @@ final class Statement_Test extends TestCase {
 		$length                           = strlen( $statement_sql );
 		$this->assertGreaterThanOrEqual( $size, $length );
 
-		if ( function_exists( 'memory_reset_peak_usage' ) ) {
+		$peak_can_be_reset = function_exists( 'memory_reset_peak_usage' );
+		if ( $peak_can_be_reset ) {
 			memory_reset_peak_usage();
 		}
 		$memory_before = memory_get_usage();
@@ -289,7 +290,10 @@ final class Statement_Test extends TestCase {
 		$this->assertTrue( $expected['values'] === $statement->get_values(), 'The values differ from the expected ones.' );
 		$this->assertSame( array(), $statement->get_reasons() );
 		$this->assertLessThan( $time_limit, $seconds );
-		$this->assertLessThan( 5 * $length, $memory_used );
+		// Before PHP 8.2 the peak is the whole process's, set by earlier tests, so it says nothing about the parse.
+		if ( $peak_can_be_reset ) {
+			$this->assertLessThan( 5 * $length, $memory_used );
+		}
 	}
 
 	/**
