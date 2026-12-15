@@ -4,6 +4,8 @@
 
 [![wp undo in 65 seconds: a search-replace typo, taken back](https://img.youtube.com/vi/WkPYx5WvMXA/maxresdefault.jpg)](https://youtu.be/WkPYx5WvMXA)
 
+[Watch the 65-second demo on YouTube](https://youtu.be/WkPYx5WvMXA): a search-replace typo, taken back with `wp undo last`.
+
 For years my WP-CLI talks had one goal: taking the fear out of the command line. One fear always stayed: "What if I break something?" This package is my answer to it. It is a first version, built with a team of AI agents and tested hard, and now it needs people who run WP-CLI on real sites. Issues and pull requests are very welcome.
 
 > Status: 0.1.0, the first release. Single sites, MySQL and MariaDB. See [CHANGELOG.md](CHANGELOG.md).

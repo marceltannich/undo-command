@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/marceltannich/undo-command/security/advisories/new
+    about: Please report security problems privately, not as an issue.
+  - name: What wp undo cannot undo
+    url: https://github.com/marceltannich/undo-command/blob/main/docs/limitations.md
+    about: Many refusals are intended. Check this list before you report.

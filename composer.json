@@ -1,6 +1,17 @@
 {
     "name": "marceltannich/undo-command",
     "description": "Records the database rows each WP-CLI command changes and reverts one command on request.",
+    "keywords": [
+        "wp-cli",
+        "wp-cli-package",
+        "wordpress",
+        "undo",
+        "database",
+        "search-replace",
+        "mysql",
+        "mariadb"
+    ],
+    "homepage": "https://github.com/marceltannich/undo-command",
     "type": "wp-cli-package",
     "license": "MIT",
     "authors": [
@@ -8,6 +19,12 @@
             "name": "Marcel Tannich"
         }
     ],
+    "support": {
+        "issues": "https://github.com/marceltannich/undo-command/issues",
+        "source": "https://github.com/marceltannich/undo-command",
+        "docs": "https://github.com/marceltannich/undo-command/tree/main/docs",
+        "security": "https://github.com/marceltannich/undo-command/security/policy"
+    },
     "require": {
         "php": ">=7.4",
         "wp-cli/wp-cli": "^2.8 || ^3.0"

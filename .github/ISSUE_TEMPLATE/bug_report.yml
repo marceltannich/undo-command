@@ -1,0 +1,70 @@
+name: Bug report
+description: An undo did the wrong thing, refused when it should not have, or a command was recorded wrongly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing wp undo. Please check [what it cannot undo](https://github.com/marceltannich/undo-command/blob/main/docs/limitations.md) first: many refusals are intended.
+        For a security problem, do not open an issue. Report it privately as described in [SECURITY.md](https://github.com/marceltannich/undo-command/blob/main/SECURITY.md).
+  - type: textarea
+    id: commands
+    attributes:
+      label: Commands you ran
+      description: Every command from `wp undo enable` to the one that went wrong, in order. Replace passwords, keys and personal data.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The full output, including warnings and the exit code (`echo $?`).
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: entry
+    attributes:
+      label: Output of wp undo show
+      description: "`wp undo show <id>` for the entry concerned. Do not paste `--rows` output if it contains personal data."
+      render: shell
+  - type: input
+    id: wp-cli
+    attributes:
+      label: WP-CLI version
+      description: "`wp --version`"
+    validations:
+      required: true
+  - type: input
+    id: php
+    attributes:
+      label: PHP version
+      description: "`wp --info` shows it"
+    validations:
+      required: true
+  - type: input
+    id: wordpress
+    attributes:
+      label: WordPress version
+      description: "`wp core version`"
+    validations:
+      required: true
+  - type: input
+    id: database
+    attributes:
+      label: Database server and version
+      description: For example MySQL 8.0.37 or MariaDB 10.6.28
+    validations:
+      required: true
+  - type: textarea
+    id: plugins
+    attributes:
+      label: Active plugins, if they matter
+      description: "`wp plugin list --status=active`"
