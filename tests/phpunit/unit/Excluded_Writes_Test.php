@@ -98,4 +98,33 @@ final class Excluded_Writes_Test extends TestCase {
 	public function test_where_shapes_that_could_touch_another_row_are_not_excluded( $sql ) {
 		$this->assertSame( '', self::exclusion_of( $sql ) );
 	}
+
+	public function data_writes_with_a_non_ascii_column_name() {
+		// MySQL 8.0 accepts option_\u{130}d as option_id and the Kelvin sign \u{212A} as k.
+		return array(
+			'upsert with option_id spelt with dotted capital I' => array( "INSERT INTO wp_options (option_\u{130}d, option_name, option_value) VALUES (1,'_transient_a','v') ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)" ),
+			'update that renames through option_name spelt with dotted capital I' => array( "UPDATE wp_options SET opt\u{130}on_name='my_option' WHERE option_name='_transient_a'" ),
+			'upsert that assigns a column spelt with the Kelvin sign' => array( "INSERT INTO wp_options (option_name, option_value) VALUES ('_transient_a','v') ON DUPLICATE KEY UPDATE option_value=VALUES(option_value), \u{212A}=1" ),
+			'insert whose column list has a column spelt with the Kelvin sign' => array( "INSERT INTO wp_options (option_name, option_value, \u{212A}) VALUES ('_transient_a','v',1)" ),
+			'update with the column in backticks' => array( "UPDATE wp_options SET `opt\u{130}on_name`='my_option' WHERE option_name='_transient_a'" ),
+		);
+	}
+
+	/**
+	 * Column names are compared byte for byte, but the server folds some
+	 * non-ASCII letters to ASCII ones, so such a name may be option_id or
+	 * option_name.
+	 *
+	 * @dataProvider data_writes_with_a_non_ascii_column_name
+	 */
+	public function test_a_write_with_a_non_ascii_column_name_is_not_excluded( $sql ) {
+		$this->assertContains( Statement::parse( $sql )->get_class(), array( Statement::UPDATE, Statement::INSERT, Statement::UPSERT ), 'Precondition: the classifier sees a row write.' );
+
+		$this->assertSame( '', self::exclusion_of( $sql ) );
+	}
+
+	public function test_a_non_ascii_spelling_of_option_name_in_the_where_is_not_excluded() {
+		$this->assertSame( '', self::exclusion_of( "DELETE FROM wp_options WHERE opt\u{130}on_name = '_transient_a'" ) );
+		$this->assertSame( '', self::exclusion_of( "DELETE FROM wp_options WHERE `opt\u{130}on_name` = '_transient_a'" ) );
+	}
 }

@@ -1,0 +1,1 @@
+INSERT /*+ SET_VAR(sql_mode='') */ INTO wp_options (option_name, option_value) VALUES ('a', 'b')

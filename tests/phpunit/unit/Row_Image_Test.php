@@ -166,6 +166,60 @@ final class Row_Image_Test extends TestCase {
 		$this->assertSame( $row, Row_Image::decode_before_data( Row_Image::before_data( $row ) ) );
 	}
 
+	public function test_a_row_at_the_fetch_budget_whose_json_grows_most_still_decodes() {
+		// Control bytes take six bytes each in JSON: the largest text a recorded row can inflate to.
+		$row = array(
+			'ID'    => '1',
+			'value' => str_repeat( "\x01", 8388608 - 1 ),
+		);
+
+		$this->assertSame( $row, Row_Image::decode_before_data( Row_Image::before_data( $row ) ) );
+	}
+
+	public function data_inflated_megabytes_beyond_any_recorded_row() {
+		return array(
+			'just above the limit'          => array( 65 ),
+			'far above what memory permits' => array( 256 ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_inflated_megabytes_beyond_any_recorded_row
+	 */
+	public function test_a_before_data_that_inflates_beyond_any_recorded_row_fails_instead_of_exhausting_memory( $inflated_megabytes ) {
+		$deflate     = deflate_init( ZLIB_ENCODING_RAW );
+		$chunk       = str_repeat( 'a', 1048576 );
+		$before_data = '';
+		for ( $megabyte = 0; $megabyte < $inflated_megabytes; $megabyte++ ) {
+			$before_data .= deflate_add( $deflate, $chunk, ZLIB_NO_FLUSH );
+		}
+		$before_data .= deflate_add( $deflate, '', ZLIB_FINISH );
+
+		// gzinflate() grows its buffer by reallocation, so reaching the limit can take about twice the limit at once.
+		$memory_limit = ini_get( 'memory_limit' );
+		ini_set( 'memory_limit', '512M' ); // phpcs:ignore WordPress.PHP.IniSet.memory_limit_Disallowed -- Restored below.
+		$warnings = array();
+		// Only the package's own error may reach the user, never PHP's warning from gzinflate().
+		set_error_handler(
+			static function ( $level, $message ) use ( &$warnings ) {
+				$warnings[] = $message;
+				return true;
+			},
+			E_WARNING
+		);
+		$exception = null;
+		try {
+			Row_Image::decode_before_data( $before_data );
+		} catch ( RuntimeException $caught ) {
+			$exception = $caught;
+		} finally {
+			restore_error_handler();
+			ini_set( 'memory_limit', $memory_limit ); // phpcs:ignore WordPress.PHP.IniSet.memory_limit_Disallowed -- Puts back the limit of the suite.
+		}
+		$this->assertInstanceOf( RuntimeException::class, $exception );
+		$this->assertSame( array(), $warnings );
+	}
+
 	public function test_integers_and_floats_from_a_driver_option_are_stored_as_in_the_after_hash() {
 		$this->assertSame(
 			'{"i":"42","f":"0.10000000000000001"}',

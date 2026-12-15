@@ -310,7 +310,7 @@ final class Row_Read_Exactness_Test extends Recording_Test_Case {
 
 	// Rows matched.
 
-	public function test_an_update_whose_rows_partly_hold_the_new_value_already_is_ready_and_holds_every_matched_row() {
+	public function test_an_update_whose_rows_partly_hold_the_new_value_already_is_ready_and_holds_the_row_it_changed() {
 		global $wpdb;
 		$table_name = $this->create_table( 'same', 'id int NOT NULL, v varchar(16) NULL, PRIMARY KEY (id)' );
 		$this->assertNotFalse( $wpdb->query( "INSERT INTO {$table_name} VALUES (1, 'b'), (2, 'a'), (3, 'b'), (4, 'z')" ) );
@@ -321,7 +321,8 @@ final class Row_Read_Exactness_Test extends Recording_Test_Case {
 
 		$entry = $this->only_entry();
 		$this->assertSame( Journal::STATUS_READY, $entry['status'], 'Reasons: ' . (string) $entry['partial_reasons'] );
-		$this->assertCount( 3, $this->journal_rows( $entry['id'] ) );
+		// Rows 1 and 3 matched and held the value already: unchanged, so dropped at close.
+		$this->assertSame( array( '{"id":"2"}' ), array_column( $this->journal_rows( $entry['id'] ), 'pk_json' ) );
 	}
 
 	public function test_an_update_ignore_that_skips_a_duplicate_key_row_holds_every_row_it_changed() {

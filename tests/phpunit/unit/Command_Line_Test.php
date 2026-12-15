@@ -258,9 +258,26 @@ final class Command_Line_Test extends TestCase {
 
 	public function test_value_that_does_not_look_like_a_secret_is_stored_as_typed() {
 		$this->assertSame(
-			'option update settings \'{"key":"value"}\' --format=json',
-			Command_Line::mask( array( 'option', 'update', 'settings', '{"key":"value"}' ), array( 'format' => 'json' ) )
+			'option update smtp \'{"host":"x","port":587}\' --format=json',
+			Command_Line::mask( array( 'option', 'update', 'smtp', '{"host":"x","port":587}' ), array( 'format' => 'json' ) )
 		);
+	}
+
+	public function data_quoted_secret_names() {
+		return array(
+			'json with a secret key'        => array( array( 'option', 'update', 'mailer', '{"smtp_pass":"hunter2","host":"x"}' ), 'option update mailer \'{"smtp_pass":***,"host":"x"}\'' ),
+			'space after the colon'         => array( array( 'option', 'update', 'x', '{"apiKey": "abc"}' ), 'option update x \'{"apiKey": ***}\'' ),
+			'json key named key'            => array( array( 'option', 'update', 'settings', '{"key":"value"}' ), 'option update settings \'{"key":***}\'' ),
+			'nested object runs to the end' => array( array( 'option', 'update', 'x', '{"auth":{"user":"a","pass":"b"}}' ), 'option update x \'{"auth":***\'' ),
+			'single quoted name'            => array( array( 'x', "'api_key' = 'x'" ), "x ''\\''api_key'\\'' = ***'" ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_quoted_secret_names
+	 */
+	public function test_a_secret_name_in_quotes_masks_its_value( $arguments, $expected ) {
+		$this->assertSame( $expected, Command_Line::mask( $arguments, array() ) );
 	}
 
 	public function test_no_arguments_gives_an_empty_line() {
@@ -517,5 +534,69 @@ final class Command_Line_Test extends TestCase {
 		);
 
 		$this->assertStringNotContainsString( 'ABCD-1234-SECRET', $masked );
+	}
+
+	public function test_a_newline_before_the_separator_of_a_named_secret_does_not_store_the_value() {
+		$this->assertSame(
+			"option update x 'smtp_pass\n=***'",
+			Command_Line::mask( array( 'option', 'update', 'x', "smtp_pass\n=hunter2" ), array() )
+		);
+		$this->assertSame(
+			"option update x 'smtp_pass:\n***'",
+			Command_Line::mask( array( 'option', 'update', 'x', "smtp_pass:\nhunter2" ), array() )
+		);
+	}
+
+	public function test_a_php_serialized_secret_key_masks_the_rest_of_the_argument() {
+		$this->assertSame(
+			"option update mailer 'a:1:{s:9:\"smtp_pass\";***'",
+			Command_Line::mask( array( 'option', 'update', 'mailer', 'a:1:{s:9:"smtp_pass";s:7:"hunter2";}' ), array() )
+		);
+	}
+
+	public function test_a_tag_named_like_a_secret_masks_the_rest_of_the_argument() {
+		$this->assertSame(
+			"option update x '<password>***'",
+			Command_Line::mask( array( 'option', 'update', 'x', '<password>hunter2</password>' ), array() )
+		);
+		$this->assertSame(
+			"option update x '<cfg><api_key type=\"live\">***'",
+			Command_Line::mask( array( 'option', 'update', 'x', '<cfg><api_key type="live">abc</api_key></cfg>' ), array() )
+		);
+	}
+
+	public function test_a_bearer_token_without_a_header_name_is_masked() {
+		$this->assertSame(
+			"post meta update 1 hdr 'Bearer ***'",
+			Command_Line::mask( array( 'post', 'meta', 'update', '1', 'hdr', 'Bearer abc.def' ), array() )
+		);
+		$this->assertSame(
+			"x 'use bEaReR\t***'",
+			Command_Line::mask( array( 'x', "use bEaReR\tabc.def" ), array() )
+		);
+	}
+
+	public function test_a_signed_url_does_not_store_its_signature() {
+		$this->assertSame(
+			"plugin install 'https://s3.amazonaws.com/b/p.zip?X-Amz-Signature=***&X-Amz-Expires=3'",
+			Command_Line::mask( array( 'plugin', 'install', 'https://s3.amazonaws.com/b/p.zip?X-Amz-Signature=deadbeef&X-Amz-Expires=3' ), array() )
+		);
+	}
+
+	public function data_values_that_stay_readable() {
+		return array(
+			'html content'          => array( array( 'post', 'create' ), array( 'post_content' => '<p>Hello</p>' ), "post create --post_content='<p>Hello</p>'" ),
+			'json without a secret' => array( array( 'option', 'update', 'smtp', '{"host":"x","port":587}' ), array(), 'option update smtp \'{"host":"x","port":587}\'' ),
+			'word with sig in it'   => array( array( 'option', 'update', 'theme_design', 'dark' ), array(), 'option update theme_design dark' ),
+			'bearer inside a word'  => array( array( 'option', 'update', 'role', 'cupbearer' ), array(), 'option update role cupbearer' ),
+			'serialized no secret'  => array( array( 'option', 'update', 'x', 'a:1:{s:4:"host";s:1:"x";}' ), array(), 'option update x \'a:1:{s:4:"host";s:1:"x";}\'' ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_values_that_stay_readable
+	 */
+	public function test_values_without_a_secret_stay_readable( $arguments, $assoc_args, $expected ) {
+		$this->assertSame( $expected, Command_Line::mask( $arguments, $assoc_args ) );
 	}
 }

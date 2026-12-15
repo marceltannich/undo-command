@@ -1,0 +1,1 @@
+SELECT /*+ SET_VAR(div_precision_increment=0) */ ID FROM wp_posts WHERE ID/3 = 1

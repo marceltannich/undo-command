@@ -1,0 +1,1 @@
+INSERT /*+ SET_VAR(div_precision_increment=0) */ INTO wp_options (option_name, option_value) VALUES ('a', 'b') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)

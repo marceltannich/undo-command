@@ -791,7 +791,7 @@ final class Statement {
 	 * memory than the bytes it holds when a statement has millions of
 	 * literals or comments.
 	 *
-	 * @return string|null Null for an unterminated literal, identifier or comment, or an executable comment.
+	 * @return string|null Null for an unterminated literal, identifier or comment, an executable comment or an optimiser hint.
 	 */
 	private static function mask( string $sql ) {
 		$length    = strlen( $sql );
@@ -827,6 +827,13 @@ final class Statement {
 			if ( $comment_end === $offset ) {
 				++$offset;
 				continue;
+			}
+			// MySQL reads /*+ ... */ after a statement's first keyword (and after SELECT in subqueries) as
+			// optimiser hints, and SET_VAR() there changes how the WHERE selects rows, so the before-image
+			// read without it could find other rows. MariaDB takes it for a comment. Any /*+ in a statement
+			// that is not a read makes it "anything else": where MySQL ignores the hint, partial is merely cautious.
+			if ( '/' === $char && '+' === substr( $sql, $offset + 2, 1 ) ) {
+				return null;
 			}
 			$masked   .= substr( $sql, $copied_to, $offset - $copied_to );
 			$masked   .= str_repeat( ' ', $comment_end - $offset );

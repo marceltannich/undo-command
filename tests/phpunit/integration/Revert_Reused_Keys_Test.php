@@ -369,6 +369,45 @@ final class Revert_Reused_Keys_Test extends Recording_Test_Case {
 		$this->assertSame( $checksums[0], $journal_less[0], 'The postmeta checksum is as before the command.' );
 	}
 
+	/**
+	 * docs/design.md "Conflicts": a meta row deleted while another row with the same key existed before the command conflicts.
+	 * The other row was read by the same command but left unchanged, so it is dropped from the entry and is no recorded row of it.
+	 */
+	public function test_a_deleted_meta_row_beside_an_unchanged_row_of_the_same_key_that_the_command_read_is_a_logical_key_conflict() {
+		global $wpdb;
+		$this->cleanups[] = $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE post_id = %d", self::OBJECT_ID );
+		$deleted_id       = $this->insert_row(
+			$wpdb->postmeta,
+			array(
+				'post_id'    => self::OBJECT_ID,
+				'meta_key'   => 'undo_colour',
+				'meta_value' => 'red',
+			)
+		);
+		$kept_id          = $this->insert_row(
+			$wpdb->postmeta,
+			array(
+				'post_id'    => self::OBJECT_ID,
+				'meta_key'   => 'undo_colour',
+				'meta_value' => 'blue',
+			)
+		);
+		$entry_id         = $this->record(
+			function () use ( $wpdb, $deleted_id ) {
+				$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->postmeta} SET meta_value = REPLACE(meta_value, 'absent', 'present') WHERE post_id = %d", self::OBJECT_ID ) );
+				$wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_id = {$deleted_id}" );
+			}
+		);
+		$this->assertSame( 'ready', $this->status_of( $entry_id ) );
+		$this->assertSame( array( "{\"meta_id\":\"{$deleted_id}\"}" ), array_column( $this->journal_rows( $entry_id ), 'pk_json' ), 'The unchanged row is not part of the entry.' );
+
+		$this->assert_refused_with_conflict(
+			$entry_id,
+			array( $wpdb->postmeta ),
+			"Conflict: {$wpdb->postmeta} {\"meta_id\":\"{$deleted_id}\"}: logical key reused: row {\"meta_id\":\"{$kept_id}\"}, added after the command, has the same post_id, meta_key."
+		);
+	}
+
 	public function test_a_plugin_table_without_a_unique_index_on_its_item_gets_the_row_back_beside_the_newer_one() {
 		global $wpdb;
 		// Pins the limitation in design.md "Conflicts": plugin tables have no logical key.

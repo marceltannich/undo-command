@@ -235,6 +235,26 @@ final class Table_Details {
 	}
 
 	/**
+	 * Whether a table has an ENUM or SET column, whose text can read the same for two stored values.
+	 *
+	 * An ENUM's error value (index 0) reads as '' like an empty-string
+	 * member; a SET's empty-string member reads as '' like the empty set.
+	 *
+	 * @since 0.1.0
+	 *
+	 * @param array $details What of() returned.
+	 * @return bool
+	 */
+	public static function has_enum_or_set_column( array $details ): bool {
+		foreach ( $details['columns'] as $column ) {
+			if ( 'enum' === $column['type'] || 'set' === $column['type'] ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Whether a table has a TIMESTAMP column, whose printed value depends on the session time zone.
 	 *
 	 * @since 0.1.0

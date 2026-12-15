@@ -38,7 +38,8 @@ final class Excluded_Writes {
 	 * key that is not excluded; updates and deletes of the options table
 	 * whose whole `WHERE` is one equality of `option_name` with a plain
 	 * string literal that is an excluded name, and whose `SET` names neither
-	 * `option_name` nor `option_id`.
+	 * `option_name` nor `option_id`. A column name with a byte of 0x80 or
+	 * above anywhere in the column list or `SET` is never excluded.
 	 *
 	 * @since 0.1.0
 	 *
@@ -58,6 +59,10 @@ final class Excluded_Writes {
 			return 'journal table';
 		}
 		if ( array() === Table_Details::matching_names( $table, array( $options_table ), $lower_case_table_names ) ) {
+			return '';
+		}
+
+		if ( self::names_a_non_ascii_column( $statement ) ) {
 			return '';
 		}
 
@@ -89,6 +94,37 @@ final class Excluded_Writes {
 		}
 		$option_name = self::single_option_name_equality( (string) $statement->get_where() );
 		return null === $option_name ? '' : self::excluded_option( $option_name );
+	}
+
+	/**
+	 * Whether a column of the column list or the `SET` has a byte of 0x80 or above.
+	 *
+	 * The comparisons here are byte-wise, but the server folds some
+	 * non-ASCII letters to ASCII ones in column names: MySQL 8.0 takes
+	 * `option_id` spelt with U+0130 (capital I with dot) as `option_id`, and
+	 * the Kelvin sign U+212A as `k`. Such a name could be `option_id` or `option_name`, so the write
+	 * is not excluded and the row path, which refuses these spellings,
+	 * handles it.
+	 */
+	private static function names_a_non_ascii_column( Statement $statement ): bool {
+		$column_names = array_merge( $statement->get_columns(), $statement->get_set_columns(), $statement->get_set_columns_from_values() );
+		foreach ( $column_names as $column_name ) {
+			if ( strlen( $column_name ) !== strcspn( $column_name, self::non_ascii_bytes() ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Every byte from 0x80 to 0xFF.
+	 */
+	private static function non_ascii_bytes(): string {
+		static $bytes = null;
+		if ( null === $bytes ) {
+			$bytes = implode( '', array_map( 'chr', range( 0x80, 0xFF ) ) );
+		}
+		return $bytes;
 	}
 
 	/**

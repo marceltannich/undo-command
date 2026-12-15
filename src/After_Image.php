@@ -66,9 +66,10 @@ final class After_Image {
 	 * reads. The operation follows docs/design.md "The operation of a row":
 	 * a row with a before-image is `U` with its hash when it exists at the
 	 * end and `D` without when it is gone; an inserted row is `I` with its
-	 * hash, or, when it is gone, deleted from the journal. When the guard
-	 * stops the reads, the rows not read keep the operation they were
-	 * written with and no hash.
+	 * hash, or, when it is gone, deleted from the journal. A `U` row whose
+	 * hash equals the hash of its before-image is unchanged and deleted from
+	 * the journal too, unless its table has an ENUM or SET column. When the guard stops the reads, the rows not read keep
+	 * the operation they were written with and no hash.
 	 *
 	 * @since 0.1.0
 	 *
@@ -78,22 +79,29 @@ final class After_Image {
 	 * @throws RuntimeException When a read or a journal write fails.
 	 * @return array `stopped` ('' when every row was read, `memory` when the memory guard stopped
 	 *               the reads), `not_fetched` (rows the size read found and the row read did not
-	 *               return) and `gone_unseen` (rows no recorded DELETE found that are gone).
+	 *               return), `gone_unseen` (rows no recorded DELETE found that are gone) and
+	 *               `drop_difference` (how many rows the journal DELETEs of dropped rows removed
+	 *               other than the rows they named, summed as absolute differences).
 	 */
 	public function write( int $entry_id, string $database_name, string $results_character_set ): array {
 		$seqs_by_table = array();
 		$operations    = array();
+		$before_hashes = array();
+		$table_keys    = array();
 		foreach ( $this->before_images->written_rows() as $seq => $written_row ) {
 			$seqs_by_table[ $written_row[0] ][ $written_row[1] ] = $seq;
 			$operations[ $seq ]                                  = $written_row[2];
+			$before_hashes[ $seq ]                               = $written_row[3];
+			$table_keys[ $seq ]                                  = $written_row[0];
 		}
 
 		$tables  = $this->before_images->written_tables();
 		$results = array();
 		$outcome = array(
-			'stopped'     => '',
-			'not_fetched' => 0,
-			'gone_unseen' => 0,
+			'stopped'         => '',
+			'not_fetched'     => 0,
+			'gone_unseen'     => 0,
+			'drop_difference' => 0,
 		);
 		foreach ( $seqs_by_table as $table_key => $seq_by_pk ) {
 			$details      = $tables[ $table_key ];
@@ -144,6 +152,16 @@ final class After_Image {
 			}//end foreach
 		}//end foreach
 
+		$tables_with_enum_or_set = array();
+		foreach ( $tables as $table_key => $details ) {
+			// Two stored ENUM or SET values can have the same text, so equal hashes do not prove an unchanged row.
+			$tables_with_enum_or_set[ $table_key ] = Table_Details::has_enum_or_set_column( $details );
+		}
+		foreach ( $results as $seq => $result ) {
+			if ( ! $tables_with_enum_or_set[ $table_keys[ $seq ] ] && self::is_unchanged( $result, $before_hashes[ $seq ] ) ) {
+				$results[ $seq ] = null;
+			}
+		}
 		ksort( $results );
 		$dropped = array_keys(
 			array_filter(
@@ -160,16 +178,31 @@ final class After_Image {
 				}
 			);
 		}
-		// A row the command inserted that is gone at close is no longer part of the entry.
+		// A row the command inserted that is gone at close, or a row it left as it found it, is no longer part of the entry.
 		foreach ( array_chunk( $dropped, Before_Image::JOURNAL_BATCH_ROWS ) as $seqs ) {
-			$this->queries->run(
+			$deleted = $this->queries->run(
 				function () use ( $entry_id, $seqs ) {
-					$this->journal->delete_entry_rows( $entry_id, $seqs );
+					return $this->journal->delete_entry_rows( $entry_id, $seqs );
 				}
 			);
 			$this->before_images->forget_written( $seqs );
+			$outcome['drop_difference'] += abs( count( $seqs ) - $deleted );
 		}
 		return $outcome;
+	}
+
+	/**
+	 * Whether a row's result says the command left it as it found it: final operation `U` and the hash of its before-image.
+	 *
+	 * See docs/design.md "The operation of a row". Both hashes come from
+	 * Row_Image::after_hash() over rows read with the same table details, so
+	 * the comparison is byte for byte and no collation plays a part.
+	 *
+	 * @param array|null  $result      The row's final operation and after-hash, or null for a row dropped already.
+	 * @param string|null $before_hash The hash of its before-image, null for an inserted row.
+	 */
+	private static function is_unchanged( $result, $before_hash ): bool {
+		return null !== $result && 'U' === $result[0] && null !== $result[1] && null !== $before_hash && hash_equals( $before_hash, $result[1] );
 	}
 
 	/**

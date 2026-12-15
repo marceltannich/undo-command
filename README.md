@@ -90,13 +90,21 @@ Other commands that write through `$wpdb`, from WP-CLI, plugins or your own scri
 - **Things that left the site**: sent emails, webhooks, payments.
 - **Some SQL**, such as `TRUNCATE`, schema changes and multi-row inserts. The entry is marked partial instead.
 - **Multisite and SQLite.**
+- **`wp theme activate`**: WordPress finishes the theme switch when `wp undo` itself loads.
+- **Commands that start WP-CLI again in a new process**, such as `wp rewrite structure`: each process is an entry of its own, and `wp undo last` undoes only the newest.
+- **Killed commands**: their entry stays `recording`, cannot be undone, and blocks the undo of older entries that changed the same rows.
+- **A few changes that print the same**: the type of a number in a MySQL `JSON` column when nothing else in its row changed, and a `SET` column that lost its empty-string member.
+- **Rows of tables with an `ENUM` or `SET` column** stay in the entry even when the command did not change them, so a later change to any of them blocks the undo with a conflict.
+- **A journal that lost or gained rows**, for example rows deleted by hand: the undo refuses with exit code 1 and changes nothing.
 - **An undo.** An undo is not recorded, so it cannot be undone itself.
+
+`wp undo last` takes the newest entry. A command that made no recorded write, such as one that changed only transients or ran with recording off, creates no entry, so `wp undo last` then names an earlier command. Check the command it prints before you confirm.
 
 The full list, with the reasons, is in [docs/limitations.md](docs/limitations.md).
 
 ## Privacy
 
-The journal keeps whole copies of the rows a command changed or deleted, for 30 days, in the site's own database. Passwords, keys and tokens in the command line are masked before they are stored. Details, and how to remove the journal early, are in [docs/limitations.md](docs/limitations.md#privacy).
+The journal keeps whole copies of the rows a command changed or deleted, and in some cases of every row it read, for 30 days, in the site's own database. Passwords, keys and tokens in the command line are masked before they are stored. Details, and how to remove the journal early, are in [docs/limitations.md](docs/limitations.md#privacy).
 
 ## Testing
 

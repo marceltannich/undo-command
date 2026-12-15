@@ -47,6 +47,23 @@ final class Row_Image {
 	private const ENCODING_BYTES_PER_VALUE = 400;
 
 	/**
+	 * The longest JSON text a `before_data` may inflate to, so that a corrupt or altered journal row cannot exhaust memory.
+	 *
+	 * A row is only encoded when its values hold at most the fetch budget
+	 * (8 MB), and JSON writes a value byte as at most six bytes (a control
+	 * byte as `\u00XX`): 48 MB. Each column adds less than 512 bytes (a name
+	 * of at most 64 characters, six bytes each when escaped, quotes, `:`,
+	 * `,` and the base64 wrapper), and MySQL and MariaDB allow at most 4,096
+	 * columns: 2 MB. Twice the margin of the rest stays below this limit.
+	 */
+	private const BEFORE_DATA_JSON_LIMIT = 8 * Recording_Limits::FETCH_BUDGET_BYTES;
+
+	/**
+	 * Compressed bytes inflated per step in decode_before_data().
+	 */
+	private const INFLATE_STEP_BYTES = 4096;
+
+	/**
 	 * A column value as text, the way the after-hash and the JSON write it.
 	 *
 	 * @since 0.1.0
@@ -182,17 +199,62 @@ final class Row_Image {
 	 * @since 0.1.0
 	 *
 	 * @param string $before_data A `before_data` written by before_data().
-	 * @throws RuntimeException When it cannot be decoded.
+	 * @throws RuntimeException When it cannot be decoded or inflates beyond any recorded row.
 	 * @return array
 	 */
 	public static function decode_before_data( string $before_data ): array {
-		$json = gzinflate( $before_data );
-		if ( false === $json ) {
-			throw new RuntimeException( 'a before-image could not be decompressed' );
+		// Warnings of the zlib functions (data error) would print raw; the exceptions below say what happened.
+		set_error_handler(
+			static function () {
+				return true;
+			},
+			E_WARNING
+		);
+		try {
+			$json = self::inflated( $before_data );
+		} finally {
+			restore_error_handler();
 		}
 
 		return self::decode_values( $json );
 	}
+
+	/**
+	 * The JSON text of a `before_data`, inflated in small steps so that a tampered row stops at the limit.
+	 *
+	 * With a length limit gzinflate() still grows its buffer by doubling,
+	 * which can take twice the limit before it stops. Raw deflate turns one
+	 * input byte into at most about 1,032 output bytes, so a step of
+	 * INFLATE_STEP_BYTES adds at most about 4 MB before the length is checked.
+	 *
+	 * @param string $before_data A `before_data` written by before_data().
+	 * @throws RuntimeException When it cannot be inflated or inflates beyond any recorded row.
+	 */
+	private static function inflated( string $before_data ): string {
+		$inflate = inflate_init( ZLIB_ENCODING_RAW );
+		if ( false === $inflate ) {
+			throw new RuntimeException( 'a before-image could not be decompressed' );
+		}
+		$json   = '';
+		$length = strlen( $before_data );
+		for ( $offset = 0; $offset < $length; $offset += self::INFLATE_STEP_BYTES ) {
+			$part = inflate_add( $inflate, substr( $before_data, $offset, self::INFLATE_STEP_BYTES ), ZLIB_SYNC_FLUSH );
+			if ( false === $part ) {
+				throw new RuntimeException( 'a before-image could not be decompressed' );
+			}
+			if ( strlen( $json ) + strlen( $part ) > self::BEFORE_DATA_JSON_LIMIT ) {
+				throw new RuntimeException( 'a before-image is larger than any recorded row can be' );
+			}
+			$json .= $part;
+		}
+		// A cut or damaged stream never reaches its end marker.
+		if ( ZLIB_STREAM_END !== inflate_get_status( $inflate ) ) {
+			throw new RuntimeException( 'a before-image could not be decompressed' );
+		}
+
+		return $json;
+	}
+
 
 	/**
 	 * The after-hash of a row: SHA-1, 20 raw bytes, independent of column order and PHP version.

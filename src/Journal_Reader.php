@@ -106,6 +106,20 @@ final class Journal_Reader {
 	}
 
 	/**
+	 * How many rows the journal holds for an entry.
+	 *
+	 * @since 0.1.0
+	 *
+	 * @param int $entry_id The entry.
+	 * @throws RuntimeException When the read fails.
+	 * @return int
+	 */
+	public function row_count( int $entry_id ): int {
+		$rows = $this->results( $this->database->prepare( 'SELECT COUNT(*) AS journal_rows FROM ' . $this->rows_table() . ' WHERE entry_id = %d', $entry_id ) );
+		return (int) $rows[0]['journal_rows'];
+	}
+
+	/**
 	 * How many rows of an entry each table has, per operation.
 	 *
 	 * @since 0.1.0

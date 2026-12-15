@@ -569,6 +569,29 @@ final class Revert_Safety_Test extends Recording_Test_Case {
 		$this->assertSame( "Entry {$first_id} was not restored: entry {$second_id}, which has status partial, changed some of the same rows later. Entry {$second_id} cannot be undone while it has this status, so entry {$first_id} cannot be undone either. Nothing was changed.", $this->errors() );
 	}
 
+	/**
+	 * A killed command leaves its entry `recording`; docs/limitations.md says that such an entry blocks the undo of older entries on its rows.
+	 */
+	public function test_a_later_entry_left_recording_blocks_the_undo_of_an_older_entry_on_the_same_rows() {
+		global $wpdb;
+		$table_name = $this->create_numbered_table( 'later_recording', 1 );
+		$first_id   = $this->record(
+			function () use ( $wpdb, $table_name ) {
+				$wpdb->query( "UPDATE {$table_name} SET v = 'first' WHERE id = 1" );
+			}
+		);
+		$second_id  = $this->record(
+			function () use ( $wpdb, $table_name ) {
+				$wpdb->query( "UPDATE {$table_name} SET v = 'second' WHERE id = 1" );
+			}
+		);
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . Statement::quote_identifier( ( new Journal( $wpdb ) )->entries_table() ) . " SET status = 'recording', finished_at = NULL WHERE id = %d", $second_id ) );
+
+		$this->assertSame( 2, $this->revert( $first_id ) );
+		$this->assertStringContainsString( "entry {$second_id}, which has status recording, changed some of the same rows later", $this->errors() );
+		$this->assertSame( 'second', $wpdb->get_var( "SELECT v FROM {$table_name} WHERE id = 1" ) );
+	}
+
 	/*
 	 * A large entry with a dependency across pages.
 	 */

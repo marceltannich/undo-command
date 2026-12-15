@@ -278,7 +278,7 @@ final class Session_Results_Test extends Recording_Test_Case {
 
 	// UPDATE IGNORE and "Rows matched".
 
-	public function test_an_update_ignore_that_skips_rows_on_duplicate_keys_is_ready_with_every_matched_row() {
+	public function test_an_update_ignore_that_skips_rows_on_duplicate_keys_is_ready_with_the_row_it_changed() {
 		global $wpdb;
 		$table_name = $this->create_table( 'ign', 'id int NOT NULL, u int NULL, v varchar(8) NULL, PRIMARY KEY (id), UNIQUE KEY u (u)' );
 		$this->assertNotFalse( $wpdb->query( "INSERT INTO {$table_name} (id, u, v) VALUES (1, 1, 'a'), (2, 2, 'b'), (3, 3, 'c'), (4, 4, 'd')" ) );
@@ -290,8 +290,9 @@ final class Session_Results_Test extends Recording_Test_Case {
 		$entry = $this->only_entry();
 		$this->assertSame( Journal::STATUS_READY, $entry['status'], (string) $entry['partial_reasons'] );
 		$rows = $this->journal_rows( $entry['id'] );
+		// Rows 1 and 2 matched and were skipped on the duplicate key: unchanged, so dropped at close.
 		$this->assertSame(
-			array( 'a', 'b', 'c' ),
+			array( 'c' ),
 			array_map(
 				static function ( $row ) {
 					return $row['before']['v'];
@@ -411,7 +412,9 @@ final class Session_Results_Test extends Recording_Test_Case {
 		$entry = $this->only_entry();
 		$this->assertSame( Journal::STATUS_READY, $entry['status'], (string) $entry['partial_reasons'] );
 		$rows = $this->journal_rows( $entry['id'] );
-		$this->assertCount( 8, $rows );
+		// MariaDB stores -0 as 0, so SET ... = 0 leaves row 6 as it was and the close drops it as unchanged; MySQL keeps -0, a change.
+		$expected_ids = self::is_mariadb() ? array( '1', '2', '3', '4', '5', '7', '8' ) : array( '1', '2', '3', '4', '5', '6', '7', '8' );
+		$this->assertSame( $expected_ids, array_map( 'strval', array_column( array_column( $rows, 'before' ), 'id' ) ), 'Row 6 holds -0: kept where the server stores -0, dropped as unchanged where it stores 0.' );
 		foreach ( $rows as $row ) {
 			$before = $row['before'];
 			$this->assertNotFalse( $wpdb->query( $wpdb->prepare( "INSERT INTO {$restored} (id, f, d, fd, dd) VALUES (%s, %s, %s, %s, %s)", $before['id'], $before['f'], $before['d'], $before['fd'], $before['dd'] ) ), $wpdb->last_error );
@@ -419,6 +422,11 @@ final class Session_Results_Test extends Recording_Test_Case {
 		// NULL values are written back as NULL.
 		$wpdb->query( "UPDATE {$restored} r JOIN {$snapshot} s ON s.id = r.id SET r.fd = NULL, r.dd = NULL WHERE s.fd IS NULL" );
 
+		if ( self::is_mariadb() ) {
+			// Row 6 was not part of the entry; it is still as it was in the table itself.
+			$this->assertNotFalse( $wpdb->query( "INSERT INTO {$restored} SELECT * FROM {$table_name} WHERE id = 6" ) );
+		}
+		$this->assertSame( '8', $wpdb->get_var( "SELECT COUNT(*) FROM {$restored}" ) );
 		$differences = $wpdb->get_results( "SELECT s.id FROM {$snapshot} s JOIN {$restored} r ON r.id = s.id WHERE NOT (s.f <=> r.f AND s.d <=> r.d AND s.fd <=> r.fd AND s.dd <=> r.dd AND CAST(s.f AS DOUBLE) <=> CAST(r.f AS DOUBLE) AND CAST(s.d AS DOUBLE) <=> CAST(r.d AS DOUBLE))", ARRAY_A );
 		$this->assertSame( array(), $differences );
 	}

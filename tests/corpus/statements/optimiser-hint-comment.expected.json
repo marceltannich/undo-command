@@ -1,10 +1,7 @@
 {
 	"source": "hand-written",
-	"class": "update",
-	"table": "wp_posts",
-	"where": "ID = 1",
-	"set_columns": [
-		"post_status"
-	],
-	"reasons": []
+	"class": "other",
+	"reasons": [
+		"unsupported_statement"
+	]
 }

@@ -1,0 +1,1 @@
+update low_priority /*+ set_var(div_precision_increment=0) */ wp_posts set post_status = 'draft' where ID/3 = 1

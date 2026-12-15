@@ -380,6 +380,17 @@ final class Entry {
 	}
 
 	/**
+	 * Whether row_count and byte_count are taken from the journal instead of the counts kept in memory.
+	 *
+	 * @since 0.1.0
+	 *
+	 * @return bool
+	 */
+	public function counts_rows_from_journal(): bool {
+		return $this->count_from_journal;
+	}
+
+	/**
 	 * Whether the entry row is still in the journal, after a ROLLBACK that may have removed it.
 	 *
 	 * @since 0.1.0

@@ -1,0 +1,1 @@
+UPDATE /*+ SET_VAR(div_precision_increment=0) */ wp_posts SET post_status='draft' WHERE ID/3 = 1

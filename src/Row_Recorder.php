@@ -424,6 +424,11 @@ final class Row_Recorder {
 					// An UPDATE, INSERT or upsert never deletes a row; whatever did was not seen.
 					$this->entry->give( 'close', array( Recorder::REASON_ROWS_MISMATCH ), sprintf( '%d rows that no recorded delete found are gone', $outcome['gone_unseen'] ) );
 				}
+				if ( $outcome['drop_difference'] > 0 && ! $this->entry->counts_rows_from_journal() ) {
+					// The counts kept in memory would name rows the journal does not hold; the journal's own count is true.
+					$this->entry->count_rows_from_journal();
+					$this->entry->fail( new RuntimeException( 'deleting the rows dropped at close removed another number of journal rows than it named' ) );
+				}
 				if ( '' !== $outcome['stopped'] ) {
 					$this->entry->give( 'close', array( Recorder::REASON_SIZE_LIMIT ), 'the memory guard stopped the after-images' );
 					$this->entry->warn_once( 'limit', Recording_Limits::WARNINGS[ $outcome['stopped'] ] );

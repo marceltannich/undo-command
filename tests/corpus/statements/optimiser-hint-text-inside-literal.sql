@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_content = '/*+ not a hint */' WHERE ID = 1

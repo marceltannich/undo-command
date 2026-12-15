@@ -28,7 +28,15 @@ final class Command_Line {
 	/**
 	 * Words that make a name or argument look like a secret, compared without regard to case.
 	 */
-	private const SECRET_WORDS = array( 'pass', 'pwd', 'key', 'token', 'secret', 'salt', 'credential', 'auth', 'private', 'license', 'licence', 'dsn', 'cookie', 'session' );
+	private const SECRET_WORDS = array( 'pass', 'pwd', 'key', 'token', 'secret', 'salt', 'credential', 'auth', 'private', 'license', 'licence', 'dsn', 'cookie', 'session', 'signature' );
+
+	/**
+	 * Names that are secret only as a part of their own: the whole name, the last part after `_`, `-` or
+	 * `.` (`db_pw`), a camelCase ending (`dbPw`, `apiSig`), or a bracket key or the name before an index
+	 * (`smtp[pw]`, `pw[0]`, `pw[]`). Inside other words (`signal`, `pwa`, `upw`, `sig_color`) they mean
+	 * something else. `sig` signs Azure shared access URLs.
+	 */
+	private const SECRET_NAMES = array( 'sig', 'pw' );
 
 	/**
 	 * Bytes that a value may contain without being quoted. The line is for people to read, so `*` stays bare, as in the mask.
@@ -85,14 +93,14 @@ final class Command_Line {
 				if ( $position < $command_words ) {
 					// A command name stays readable, but `license activate <key>` still masks the key.
 					$parts[] = self::shown_value( $argument );
-					if ( self::looks_like_secret( $argument ) ) {
+					if ( self::is_secret_name( $argument ) ) {
 						$mask_rest = true;
 					}
 					continue;
 				}
 				$masked  = $mask_rest || isset( $masked_positions[ $position ] ) || ( null !== $positional_from && $position >= $positional_from );
 				$parts[] = $masked ? self::MASK : self::shown_value( $argument );
-				if ( self::looks_like_secret( $argument ) ) {
+				if ( self::is_secret_name( $argument ) ) {
 					$mask_rest = true;
 				}
 			}
@@ -231,7 +239,7 @@ final class Command_Line {
 	private static function positions_after_secret_flags( array $arguments, array $assoc_args, array $sensitive_names, $raw_arguments, int $command_words ): array {
 		$secret_flags = array();
 		foreach ( $assoc_args as $name => $value ) {
-			if ( ( true === $value || '' === $value ) && ( self::looks_like_secret( (string) $name ) || in_array( (string) $name, $sensitive_names, true ) ) ) {
+			if ( ( true === $value || '' === $value ) && ( self::is_secret_name( (string) $name ) || in_array( (string) $name, $sensitive_names, true ) ) ) {
 				$secret_flags[] = '--' . $name;
 				$secret_flags[] = '--' . $name . '=';
 			}
@@ -289,7 +297,7 @@ final class Command_Line {
 		if ( false === $value ) {
 			return '--no-' . $shown_name;
 		}
-		if ( $sensitive || self::looks_like_secret( $name ) ) {
+		if ( $sensitive || self::is_secret_name( $name ) ) {
 			return '--' . $shown_name . '=' . self::MASK;
 		}
 
@@ -301,6 +309,59 @@ final class Command_Line {
 	 */
 	private static function shown_value( string $value ): string {
 		return self::shell_word( self::without_named_secrets( self::without_url_user_information( self::valid_utf8( $value ) ) ) );
+	}
+
+	/**
+	 * Whether a name or argument contains a secret word, or ends in one of the secret names as its whole name or last part.
+	 */
+	private static function is_secret_name( string $name ): bool {
+		return self::looks_like_secret( $name ) || 1 === preg_match( '/^' . self::secret_name( 'A-Za-z0-9_.\-' ) . '$/', $name );
+	}
+
+	/**
+	 * A pattern fragment for one of SECRET_NAMES as a part of its own, case rules included, whatever flags the pattern has.
+	 *
+	 * Lower case before the part rules out a run-on word (`upw`), except for a camelCase ending, whose
+	 * first letter is upper case (`dbPw`).
+	 */
+	private static function secret_name_part(): string {
+		$camel_case = array();
+		foreach ( self::SECRET_NAMES as $secret_name ) {
+			$letters = strtoupper( $secret_name[0] );
+			foreach ( str_split( substr( $secret_name, 1 ) ) as $letter ) {
+				$letters .= '[' . $letter . strtoupper( $letter ) . ']';
+			}
+			$camel_case[] = $letters;
+		}
+		return '(?:(?<![A-Za-z0-9])(?i:' . implode( '|', self::SECRET_NAMES ) . ')|(?-i:(?<=[a-z0-9])(?:' . implode( '|', $camel_case ) . ')))';
+	}
+
+	/**
+	 * A pattern fragment for a name, made of $name_characters and brackets, that holds a secret name part at the end of a part.
+	 *
+	 * @param string $name_characters The characters of a name besides brackets, for a character class.
+	 */
+	private static function secret_name( string $name_characters ): string {
+		return '[' . $name_characters . '\[\]]*?' . self::secret_name_part() . '(?![' . $name_characters . '])(?:\]|\[[^\]\s]*\])*';
+	}
+
+	/**
+	 * Whether a text holds `sig` or `pw` as a word of its own, so that a name, a serialized key or a tag may end in it.
+	 *
+	 * Only a first check: the masking patterns decide what is a name.
+	 */
+	private static function mentions_secret_name( string $text ): bool {
+		return 1 === preg_match( '/' . self::secret_name_part() . '(?![A-Za-z0-9])/', $text );
+	}
+
+	/**
+	 * The pattern of a secret name as a whole name, its separator and its value, unquoted up to one of $value_ends.
+	 *
+	 * @param string $value_ends Characters that end an unquoted value; '' for the end of the text.
+	 */
+	private static function secret_name_pattern( string $value_ends ): string {
+		$unquoted_value = '' === $value_ends ? '.*+' : '[^' . preg_quote( $value_ends, '/' ) . ']*+';
+		return '/(?<![A-Za-z0-9_.\-\[\]])(' . self::secret_name( 'A-Za-z0-9_.\-' ) . '["\']?)(\s*[=:]\s*)(?:"(?:[^"\\\\]|\\\\.)*+"?|\'(?:[^\'\\\\]|\\\\.)*+\'?|' . $unquoted_value . ')/is';
 	}
 
 	/**
@@ -364,16 +425,22 @@ final class Command_Line {
 	 * Masks the value of every `name=value` or `name: value` whose name contains a secret word.
 	 *
 	 * Covers `password="a b"`, header-like text (`Authorization: Bearer
-	 * ...`) and query strings (`?license_key=...`). A quoted value is masked
+	 * ...`), query strings (`?license_key=...`) and names in quotes, as in
+	 * JSON (`"smtp_pass":"..."`). A quoted value is masked
 	 * up to its closing quote, honouring backslash escapes. Inside the query
 	 * string of a URL, any other value ends at `&`, `;` or `#`. Everywhere
 	 * else it runs to the end of the argument, because passwords contain `;`
-	 * and `&` and the end of the value is not known.
+	 * and `&` and the end of the value is not known. Before that, a bearer
+	 * token, a PHP-serialized secret key and a tag named like a secret are
+	 * masked.
 	 */
 	private static function without_named_secrets( string $text ): string {
-		if ( ( false === strpos( $text, '=' ) && false === strpos( $text, ':' ) ) || ! self::looks_like_secret( $text ) ) {
+		$text = self::without_bearer_tokens( $text );
+		if ( ! self::looks_like_secret( $text ) && ! self::mentions_secret_name( $text ) ) {
 			return $text;
 		}
+
+		$text = self::without_serialized_or_tagged_secrets( $text );
 
 		$url_start   = strpos( $text, '//' );
 		$query_start = false === $url_start ? false : strpos( $text, '?', $url_start );
@@ -392,15 +459,55 @@ final class Command_Line {
 	/**
 	 * Masks named secrets in a text whose unquoted values end at one of $value_ends or at its end.
 	 *
+	 * Any quote after the name is taken as its closing quote, without
+	 * checking for an opening one: a stray quote masks too much, never too
+	 * little.
+	 *
 	 * @param string $text       Part of an argument.
 	 * @param string $value_ends Characters that end an unquoted value.
 	 */
 	private static function masked_named_secrets( string $text, string $value_ends ): string {
 		$unquoted_value = '' === $value_ends ? '.*+' : '[^' . preg_quote( $value_ends, '/' ) . ']*+';
 		$masked_text    = preg_replace(
-			'/([A-Za-z0-9_.\-\[\]]*(?:' . implode( '|', self::SECRET_WORDS ) . ')[A-Za-z0-9_.\-\[\]]*)([ \t]*[=:][ \t]*)(?:"(?:[^"\\\\]|\\\\.)*+"?|\'(?:[^\'\\\\]|\\\\.)*+\'?|' . $unquoted_value . ')/is',
+			'/([A-Za-z0-9_.\-\[\]]*(?:' . implode( '|', self::SECRET_WORDS ) . ')[A-Za-z0-9_.\-\[\]]*["\']?)(\s*[=:]\s*)(?:"(?:[^"\\\\]|\\\\.)*+"?|\'(?:[^\'\\\\]|\\\\.)*+\'?|' . $unquoted_value . ')/is',
 			'$1$2' . self::MASK,
 			$text
+		);
+		if ( null === $masked_text ) {
+			return self::MASK;
+		}
+		$masked_text = preg_replace( self::secret_name_pattern( $value_ends ), '$1$2' . self::MASK, $masked_text );
+		return null === $masked_text ? self::MASK : $masked_text;
+	}
+
+	/**
+	 * Masks the token after every `bearer` that is not the end of a longer word, as in `Bearer abc.def`.
+	 *
+	 * No header name is needed: the word itself says that a token follows.
+	 */
+	private static function without_bearer_tokens( string $text ): string {
+		if ( false === stripos( $text, 'bearer' ) ) {
+			return $text;
+		}
+
+		$masked_text = preg_replace( '/(?<![A-Za-z0-9_])(bearer\s+)\S+/i', '$1' . self::MASK, $text );
+		return null === $masked_text ? self::MASK : $masked_text;
+	}
+
+	/**
+	 * Masks everything after a PHP-serialized key (`s:9:"smtp_pass";`) or a tag (`<api_key ...>`) named like a secret.
+	 *
+	 * Neither shape says where the secret value ends without parsing the
+	 * whole text, so the rest of the argument is masked.
+	 */
+	private static function without_serialized_or_tagged_secrets( string $text ): string {
+		$secret_word = '(?:' . implode( '|', self::SECRET_WORDS ) . ')';
+		$secret_name = self::secret_name( 'A-Za-z0-9_.:\-' );
+		$masked_text = preg_replace(
+			'/(s:\d+:"(?:[^"]*' . $secret_word . '[^"]*|' . $secret_name . ')";|<(?:[A-Za-z0-9_.:\-]*' . $secret_word . '[A-Za-z0-9_.:\-]*|' . $secret_name . ')(?:\s[^<>]*)?>).*+/is',
+			'$1' . self::MASK,
+			$text,
+			1
 		);
 		return null === $masked_text ? self::MASK : $masked_text;
 	}

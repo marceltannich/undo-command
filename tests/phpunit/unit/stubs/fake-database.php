@@ -208,6 +208,11 @@ final class Fake_Database {
 			$this->rows_affected = 1;
 			return 1;
 		}
+		if ( preg_match( '/^DELETE FROM `wp_undo_rows` WHERE entry_id = \d+ AND seq IN \(([0-9, ]+)\)/', $query, $seqs ) ) {
+			// The rows the closer drops were written, so the journal holds each of them once.
+			$this->rows_affected = count( explode( ',', $seqs[1] ) );
+			return $this->rows_affected;
+		}
 		return 0;
 	}
 

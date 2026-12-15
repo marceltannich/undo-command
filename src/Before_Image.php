@@ -143,7 +143,8 @@ final class Before_Image {
 	private $held_tuple_bytes = 0;
 
 	/**
-	 * Rows in the journal: sequence number => normalised table name, pk_json and the operation it was written with.
+	 * Rows in the journal: sequence number => normalised table name, pk_json, the operation it was written with,
+	 * the hash of its before-image (null for an inserted row) and the compressed size of its before_data.
 	 *
 	 * @var array[]
 	 */
@@ -353,13 +354,14 @@ final class Before_Image {
 				'pk_json'     => $pk_json,
 				'operation'   => 'I',
 				'before_data' => null,
+				'before_hash' => null,
 			)
 		);
 		return $this->limits->memory_is_close() ? 'memory' : '';
 	}
 
 	/**
-	 * Takes rows out of the list of rows in the journal, after they were deleted from it.
+	 * Takes rows out of the list of rows in the journal and out of its byte count, after they were deleted from it.
 	 *
 	 * @since 0.1.0
 	 *
@@ -367,7 +369,10 @@ final class Before_Image {
 	 */
 	public function forget_written( array $seqs ) {
 		foreach ( $seqs as $seq ) {
-			unset( $this->written[ $seq ] );
+			if ( isset( $this->written[ $seq ] ) ) {
+				$this->written_bytes -= $this->written[ $seq ][4];
+				unset( $this->written[ $seq ] );
+			}
 		}
 	}
 
@@ -452,7 +457,7 @@ final class Before_Image {
 					}
 				);
 				foreach ( $batch as $written_row ) {
-					$this->written[ $written_row['seq'] ] = array( $written_row['table_key'], $written_row['pk_json'], $written_row['operation'] );
+					$this->written[ $written_row['seq'] ] = array( $written_row['table_key'], $written_row['pk_json'], $written_row['operation'], $written_row['before_hash'], strlen( (string) $written_row['before_data'] ) );
 				}
 				$this->written_bytes    += $batch_bytes;
 				$this->held_bytes       -= $batch_bytes;
@@ -511,7 +516,8 @@ final class Before_Image {
 	}
 
 	/**
-	 * The rows in the journal: sequence number => normalised table name, pk_json and the operation it was written with.
+	 * The rows in the journal: sequence number => normalised table name, pk_json, the operation it was written with,
+	 * the hash of its before-image (null for an inserted row) and the compressed size of its before_data.
 	 *
 	 * @since 0.1.0
 	 *
@@ -657,7 +663,7 @@ final class Before_Image {
 	/**
 	 * Holds one row for the journal and counts its bytes toward the next batch.
 	 *
-	 * @param array $row The row: seq, table_name, table_key, pk_json, operation and before_data.
+	 * @param array $row The row: seq, table_name, table_key, pk_json, operation, before_data and before_hash.
 	 */
 	private function hold( array $row ) {
 		$this->held[]            = $row;
@@ -701,6 +707,8 @@ final class Before_Image {
 	 * @return string '' or the limit that stopped recording.
 	 */
 	private function keep( array $row, string $pk_json, array $details, string $operation, array &$result ): string {
+		// Hashed as fetched, with the after-hash function, so that the close can tell an unchanged row without reading before_data back.
+		$before_hash = Row_Image::after_hash( $row );
 		$before_data = Row_Image::before_data( $row );
 		$row_bytes   = strlen( $before_data );
 		if ( Journal::row_tuple_bytes( $details['name'], $pk_json, $before_data ) > $this->packet_room ) {
@@ -720,6 +728,7 @@ final class Before_Image {
 				'pk_json'     => $pk_json,
 				'operation'   => $operation,
 				'before_data' => $before_data,
+				'before_hash' => $before_hash,
 			)
 		);
 		++$result['recorded'];

@@ -1,0 +1,1 @@
+DELETE /*+ SET_VAR(div_precision_increment=0) */ FROM wp_posts WHERE ID/3 = 1

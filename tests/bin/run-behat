@@ -5,6 +5,7 @@
 #
 # @require-wp-cli-3: left out when the WP-CLI under test (WP_CLI_BIN_DIR, as
 # the suite uses it) is older than 3.
+# @less-than-wp-cli-3: left out when the WP-CLI under test is 3 or newer.
 # @require-mariadb: left out when the test database server is not MariaDB.
 # The server is asked with the mysql client and the variables the suite uses;
 # with WP_CLI_TEST_DBTYPE=sqlite it is not asked and both are left out.
@@ -19,6 +20,8 @@ fi
 tag_args=()
 if [ "${wp_cli_version%%.*}" -lt 3 ]; then
 	tag_args+=(--tags='~@require-wp-cli-3')
+else
+	tag_args+=(--tags='~@less-than-wp-cli-3')
 fi
 
 # SQLite is neither server; its suite has no use for scenarios of either.

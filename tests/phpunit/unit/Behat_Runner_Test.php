@@ -98,12 +98,12 @@ final class Behat_Runner_Test extends TestCase {
 		$this->assertContains( '--port=33106', $arguments );
 	}
 
-	public function test_mariadb_keeps_the_mariadb_scenarios_and_wp_cli_3_keeps_its_scenarios() {
+	public function test_mariadb_keeps_the_mariadb_scenarios_and_wp_cli_3_keeps_its_scenarios_and_leaves_out_those_of_wp_cli_2() {
 		$this->stand_ins( '3.0.1', '10.6.20-MariaDB-ubu2004' );
 
 		$this->assertSame( 0, $this->run_script( array( 'WP_CLI_TEST_DBHOST' => '127.0.0.1:33106' ) ) );
 
-		$this->assertSame( array( '' ), $this->lines_of( 'runner-arguments' ) );
+		$this->assertSame( array( '--tags=~@less-than-wp-cli-3' ), $this->lines_of( 'runner-arguments' ) );
 	}
 
 	public function test_mysql_and_wp_cli_2_leave_out_both_kinds_of_scenarios() {

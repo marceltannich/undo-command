@@ -343,19 +343,20 @@ class Journal {
 	}
 
 	/**
-	 * Deletes rows of an entry by sequence number: rows the command inserted that are gone at close.
+	 * Deletes rows of an entry by sequence number: rows dropped at close, inserted and gone or unchanged.
 	 *
 	 * @since 0.1.0
 	 *
 	 * @param int   $entry_id The entry.
-	 * @param int[] $seqs     Sequence numbers, at least one.
+	 * @param int[] $seqs     Sequence numbers.
 	 * @throws RuntimeException When the write fails; the message names only the error number.
+	 * @return int How many rows the DELETE removed.
 	 */
-	public function delete_entry_rows( int $entry_id, array $seqs ) {
+	public function delete_entry_rows( int $entry_id, array $seqs ): int {
 		if ( array() === $seqs ) {
-			return;
+			return 0;
 		}
-		$this->write(
+		return (int) $this->write(
 			'DELETE FROM ' . $this->quoted_rows_table() . ' WHERE entry_id = %d AND seq IN (' . implode( ', ', array_fill( 0, count( $seqs ), '%d' ) ) . ')',
 			array_merge( array( $entry_id ), array_map( 'intval', $seqs ) ),
 			true
@@ -693,6 +694,7 @@ class Journal {
 	 * @param bool   $row_write      Whether it writes row data: its error is named by number only,
 	 *                               because the server's message can quote a value.
 	 * @throws RuntimeException With the database error when the write failed.
+	 * @return int|true What wpdb::query() returned: the affected rows, or true for a statement without them.
 	 */
 	private function write( string $query_template, array $values, bool $row_write = false ) {
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- The template is fixed text plus an identifier quoted by the helper; every value is a placeholder. The journal is never cached.
@@ -703,6 +705,7 @@ class Journal {
 			}
 			throw new RuntimeException( self::database_error( (string) $this->database->last_error ) );
 		}
+		return $result;
 	}
 
 	/**

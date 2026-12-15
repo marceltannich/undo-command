@@ -1,0 +1,1 @@
+UPDATE wp_posts SET post_status = 'draft' WHERE ID IN (SELECT /*+ SET_VAR(div_precision_increment=0) */ post_id FROM wp_postmeta WHERE meta_id/3 = 1)

@@ -162,9 +162,15 @@ final class Restorer {
 			return $this->fail( self::EXIT_ERROR, null === $entry_id ? 'This site has no undo entries' : sprintf( 'Entry %d does not exist', $entry_id ) );
 		}
 		$id          = (int) $entry['id'];
-		$status_code = $this->refuse_status( (string) $entry['status'], $entry, null === $entry_id ? sprintf( 'The most recent entry, %d,', $id ) : sprintf( 'Entry %d', $id ) );
+		$entry_name  = null === $entry_id ? sprintf( 'The most recent entry, %d,', $id ) : sprintf( 'Entry %d', $id );
+		$status_code = $this->refuse_status( (string) $entry['status'], $entry, $entry_name );
 		if ( null !== $status_code ) {
 			return $status_code;
+		}
+		// Before the later-entry check, so that a damaged journal is never reported as a conflict.
+		$journal_rows = $this->reader->row_count( $id );
+		if ( (int) $entry['row_count'] !== $journal_rows ) {
+			return $this->refuse_row_count( $entry_name, $journal_rows, (int) $entry['row_count'] );
 		}
 		$later_code = $this->refuse_later_entry( $id );
 		if ( null !== $later_code ) {
@@ -174,6 +180,10 @@ final class Restorer {
 		$plan = new Restore_Plan( $this->database, $this->queries, $this->session );
 		$this->reader->each_batch( $id, array( $plan, 'check' ) );
 		$plan->seal();
+		// The count above and these pages are separate reads; check_recheck_count() then ties the rows written to these.
+		if ( (int) $entry['row_count'] !== $plan->row_count() ) {
+			return $this->refuse_row_count( $entry_name, $plan->row_count(), (int) $entry['row_count'] );
+		}
 		$table_prefix = isset( $this->database->prefix ) ? (string) $this->database->prefix : '';
 		$conflicts    = new Conflicts(
 			$this->database,
@@ -512,6 +522,17 @@ final class Restorer {
 			default:
 				return $this->fail( self::EXIT_ERROR, sprintf( '%s has the status %s and cannot be undone', $name, Output::printable( $status ) ) );
 		}
+	}
+
+	/**
+	 * Refuses an entry whose journal rows are not its row_count: rows deleted by hand, a partial backup restore, a recreated rows table.
+	 *
+	 * @param string $name         How the message names the entry.
+	 * @param int    $journal_rows The rows the journal holds for it.
+	 * @param int    $row_count    The entry's row_count.
+	 */
+	private function refuse_row_count( string $name, int $journal_rows, int $row_count ): int {
+		return $this->fail( self::EXIT_ERROR, sprintf( '%s has %s in the journal, but its row count is %d. The journal was changed after the command, so the entry cannot be undone', $name, self::rows( $journal_rows, 'row' ), $row_count ) );
 	}
 
 	/**
