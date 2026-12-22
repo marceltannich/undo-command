@@ -1,8 +1,22 @@
 name: CI
 
+# Pushes run only on main; branches are tested through their pull request, so a PR
+# commit does not run the whole suite twice. Changes to docs alone run nothing, except
+# docs/commands.md: a unit test checks it against the command's help text.
 on:
   push:
+    branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/commands.md'
   pull_request:
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/commands.md'
 
 permissions:
   contents: read
@@ -15,6 +29,7 @@ jobs:
   lint-phpcs:
     name: Lint and coding standards
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -48,6 +63,7 @@ jobs:
   phpunit:
     name: Unit tests (PHP ${{ matrix.php }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +86,8 @@ jobs:
   integration-behat:
     name: Integration and Behat (PHP ${{ matrix.php }}, ${{ matrix.db }}, WordPress ${{ matrix.wp }}, WP-CLI ${{ matrix.wpcli || '2' }})
     runs-on: ubuntu-24.04
+    # A run takes 7 to 12 minutes; this stops a hung database or Behat run early.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -158,6 +176,7 @@ jobs:
     name: Benchmark
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     # The benchmark creates its own site in its own database on this server.
     services:
       database:
