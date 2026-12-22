@@ -48,6 +48,13 @@ Feature: Every recorded command gets one entry that is closed however the comman
       | wp_die()                    | wp_die( 'Stopped by wp_die.' );                                                                                              | 1         |
       | an undefined function       | undo_command_no_such_function();                                                                                             | (1\|255)  |
       | an uncaught exception       | throw new RuntimeException( 'Uncaught.' );                                                                                   | (1\|255)  |
+
+    # PHP 7.4 as packaged by Ondřej Surý (Ubuntu and Debian, and setup-php in CI) runs no shutdown
+    # function, destructor or output buffer callback after memory runs out, so nothing can close the
+    # entry there; docs/limitations.md lists it. The official PHP 7.4 build and PHP 8.3 run them.
+    @require-php-8.0
+    Examples:
+      | ending                      | code                                                                                                                         | exit_code |
       | memory exhaustion           | ini_set( 'memory_limit', '64M' ); $blocks = array(); while ( true ) { $blocks[] = str_repeat( 'x', 1048576 ); }            | (1\|255)  |
 
   Scenario: A write in WordPress's shutdown action is recorded in the entry of the command
