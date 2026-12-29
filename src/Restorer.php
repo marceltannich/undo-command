@@ -163,7 +163,10 @@ final class Restorer {
 		}
 		$id          = (int) $entry['id'];
 		$entry_name  = null === $entry_id ? sprintf( 'The most recent entry, %d,', $id ) : sprintf( 'Entry %d', $id );
-		$status_code = $this->refuse_status( (string) $entry['status'], $entry, $entry_name );
+		$next_ready_id = null === $entry_id && Journal::STATUS_UNDONE === (string) $entry['status']
+			? $this->reader->newest_ready_entry_before( $id, (int) $blog_id )
+			: null;
+		$status_code = $this->refuse_status( (string) $entry['status'], $entry, $entry_name, $next_ready_id );
 		if ( null !== $status_code ) {
 			return $status_code;
 		}
@@ -501,16 +504,22 @@ final class Restorer {
 	/**
 	 * Refuses an entry that is not `ready`, or returns null for one that is.
 	 *
-	 * @param string $status The entry's status.
-	 * @param array  $entry  The entry, for its reasons.
-	 * @param string $name   How the messages name the entry.
+	 * @param string   $status        The entry's status.
+	 * @param array    $entry         The entry, for its reasons.
+	 * @param string   $name          How the messages name the entry.
+	 * @param int|null $next_ready_id The newest older ready entry to name in the hint, or null for no hint.
 	 */
-	private function refuse_status( string $status, array $entry, string $name ) {
+	private function refuse_status( string $status, array $entry, string $name, $next_ready_id = null ) {
 		switch ( $status ) {
 			case Journal::STATUS_READY:
 				return null;
 			case Journal::STATUS_UNDONE:
-				return $this->fail( self::EXIT_ERROR, sprintf( '%s was already undone', $name ) );
+				return $this->fail(
+					self::EXIT_ERROR,
+					null === $next_ready_id
+						? sprintf( '%s was already undone', $name )
+						: sprintf( '%s was already undone. To undo entry %d, run: wp undo revert %d', $name, $next_ready_id, $next_ready_id )
+				);
 			case Journal::STATUS_PARTIAL:
 				$reasons = isset( $entry['partial_reasons'] ) ? json_decode( (string) $entry['partial_reasons'], true ) : null;
 				return $this->fail(

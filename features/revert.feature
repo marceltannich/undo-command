@@ -222,6 +222,18 @@ Feature: List, show and revert entries
       Error: The most recent entry, 1, was already undone. Nothing was changed.
       """
 
+  Scenario: wp undo last names the next ready entry when the newest is already undone
+    When I run `wp option update blogname First`
+    And I run `wp option update blogname Second`
+    And I run `wp undo revert 2 --yes`
+
+    When I try `wp undo last --yes`
+    Then the return code should be 1
+    And STDERR should be:
+      """
+      Error: The most recent entry, 2, was already undone. To undo entry 1, run: wp undo revert 1. Nothing was changed.
+      """
+
   Scenario: --dry-run reports what would be restored and changes nothing, the journal included
     When I run `wp option update blogname Changed`
     And I run `wp db tables --all-tables --format=csv`

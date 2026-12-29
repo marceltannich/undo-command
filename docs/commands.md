@@ -112,7 +112,7 @@ Distinct exit codes let scripts tell "nothing happened because it was unsafe" ap
 
 ## wp undo last
 
-Same as `revert`, for the most recent entry. If that entry is not `ready`, nothing is restored and its id is named; `last` never skips to an older entry.
+Same as `revert`, for the most recent entry. If that entry is not `ready`, nothing is restored and its id is named; `last` never skips to an older entry. When the most recent entry was already undone and an older entry is still `ready`, the error names that entry and the `wp undo revert <id>` command for it.
 
 ```
 wp undo last [--dry-run] [--yes]

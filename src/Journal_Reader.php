@@ -106,6 +106,21 @@ final class Journal_Reader {
 	}
 
 	/**
+	 * The id of the newest entry of a site before an entry that is still ready, or null when there is none.
+	 *
+	 * @since 0.1.0
+	 *
+	 * @param int $entry_id The entry to look before.
+	 * @param int $blog_id  The site.
+	 * @throws RuntimeException When the read fails.
+	 * @return int|null
+	 */
+	public function newest_ready_entry_before( int $entry_id, int $blog_id ) {
+		$rows = $this->results( $this->database->prepare( 'SELECT id FROM ' . $this->entries_table() . ' WHERE blog_id = %d AND id < %d AND status = %s ORDER BY id DESC LIMIT 1', $blog_id, $entry_id, Journal::STATUS_READY ) );
+		return array() === $rows ? null : (int) $rows[0]['id'];
+	}
+
+	/**
 	 * How many rows the journal holds for an entry.
 	 *
 	 * @since 0.1.0
